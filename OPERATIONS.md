@@ -84,6 +84,8 @@ env DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal /opt/alt/alt-nodejs
 
 `manage.mjs` commands that change accounts need an interactive terminal.
 
+The `npm run members:import` and `npm run contacts:import` shortcuts work too, but npm swallows options such as `--apply`. Put a bare `--` before the file and options: `npm run contacts:import -- FILE.csv --apply`.
+
 ## Backups
 
 ```bash

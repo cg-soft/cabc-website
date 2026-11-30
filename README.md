@@ -66,6 +66,8 @@ Run on the server in an interactive terminal from the application directory, wit
 | `backup.mjs setup / run / cron / verify / restore` | Encrypted weekly backups |
 | `mail-worker.mjs status / review / retry` | Email delivery |
 
+With the `npm run` shortcuts (`members:import`, `contacts:import`), put a bare `--` before the arguments so npm passes `--apply` through: `npm run contacts:import -- FILE.csv --apply`.
+
 ## Limits to know
 
 - Cancelled registrations leave no record, except changes made through Acting for (audit log). Reports count only registrations still in the database.
