@@ -12,7 +12,7 @@ export class ImportError extends Error {}
 
 // Strict comma-separated CSV: quoted commas/newlines, doubled quotes, CRLF and BOM.
 // Diagnostics name lines and validation rules, never raw field values.
-export function parseCsv(text) {
+export function parseRecords(text, maxRows = MAX_MEMBERS) {
   if (text.startsWith("\uFEFF")) text = text.slice(1);
   const records = [];
   let field = "", fields = [], quoted = false, endedQuote = false;
@@ -21,7 +21,7 @@ export function parseCsv(text) {
   const pushRecord = () => {
     pushField();
     if (fields.some(value => value.trim() !== "")) records.push({ line: startLine, fields });
-    if (records.length > MAX_MEMBERS + 1) throw new ImportError(`CSV exceeds ${MAX_MEMBERS} member rows.`);
+    if (records.length > maxRows + 1) throw new ImportError(`CSV exceeds ${maxRows} member rows.`);
     fields = [];
   };
   for (let i = 0; i < text.length; i++) {
@@ -46,6 +46,10 @@ export function parseCsv(text) {
   }
   if (quoted) throw new ImportError(`CSV record starting on line ${startLine}: unclosed quoted field.`);
   if (field !== "" || fields.length || endedQuote) pushRecord();
+  return records;
+}
+export function parseCsv(text) {
+  const records = parseRecords(text);
   if (!records.length) throw new ImportError("CSV is empty. Required header: name,email,initial-password");
   const header = records.shift().fields.map(value => value.trim().toLowerCase());
   if (header.length !== 3 || new Set(header).size !== 3 || HEADERS.some(name => !header.includes(name)))
@@ -73,7 +77,7 @@ function formatIssues(issues) {
   return ["Import rejected; no accounts changed.", ...issues.slice(0, 50),
     ...(issues.length > 50 ? [`${issues.length - 50} additional validation errors.`] : [])].join("\n");
 }
-function privatePath(filename) {
+export function privatePath(filename) {
   let resolved;
   try { resolved = privateFile(filename); }
   catch { throw new ImportError("Use a regular file outside public/build folders and web document roots; symlinked paths are not allowed."); }
@@ -81,7 +85,7 @@ function privatePath(filename) {
     throw new ImportError("Import and database files must be outside web document roots.");
   return resolved;
 }
-function sourceRows(filename) {
+export function readPrivateCsv(filename, { secret = true } = {}) {
   const file = privatePath(filename);
   if (file === ROOT || file.startsWith(ROOT + path.sep))
     throw new ImportError("Keep the real CSV outside the application/repository directory.");
@@ -89,7 +93,7 @@ function sourceRows(filename) {
   try { stat = lstatSync(file); }
   catch { throw new ImportError("CSV file is missing or unreadable."); }
   if (!stat.isFile()) throw new ImportError("CSV must be a regular file.");
-  if (stat.mode & 0o077) throw new ImportError("CSV contains passwords: set its permissions to 600 (or stricter) before importing.");
+  if (stat.mode & 0o077) throw new ImportError(`CSV contains ${secret ? "passwords" : "personal details"}: set its permissions to 600 (or stricter) before importing.`);
   if (stat.size > MAX_BYTES) throw new ImportError("CSV exceeds the 5 MB size limit.");
   try { buffer = readFileSync(file); }
   catch { throw new ImportError("CSV file is unreadable."); }
@@ -98,8 +102,9 @@ function sourceRows(filename) {
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
   catch { throw new ImportError("CSV must be valid UTF-8. Export it as CSV UTF-8."); }
   finally { buffer.fill(0); }
-  return parseCsv(text);
+  return text;
 }
+const sourceRows = filename => parseCsv(readPrivateCsv(filename));
 function checkDatabase(db) {
   if (db.prepare("PRAGMA user_version").get().user_version !== 1)
     throw new ImportError("Expected the minimal CABC database, baseline version 1. No schema changes were made.");

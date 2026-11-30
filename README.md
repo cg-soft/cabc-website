@@ -61,6 +61,7 @@ Run on the server in an interactive terminal from the application directory, wit
 | `manage.mjs login-history [days]` | Successful sign-ins, newest first, Pacific time |
 | `manage.mjs pair-report [--played]` | Registered pairs for upcoming dates with a count per pair; `--played` adds past games |
 | `import-members.mjs FILE.csv --dry-run / --apply` | Bulk-add members from `name,email,initial-password` |
+| `import-contacts.mjs FILE.csv --dry-run / --apply` | Bulk-load addresses and phone numbers by member email |
 | `migrate.mjs NAME` | Explicit, additive database upgrades |
 | `backup.mjs setup / run / cron / verify / restore` | Encrypted weekly backups |
 | `mail-worker.mjs status / review / retry` | Email delivery |

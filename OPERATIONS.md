@@ -79,6 +79,7 @@ env DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal /opt/alt/alt-nodejs
 | `manage.mjs login-history [days]` | Last 30 days by default; needs the login-history migration |
 | `manage.mjs pair-report [--played]` | Read-only; no migration or restart; needs `manage.mjs` and `pair-report.mjs` |
 | `import-members.mjs FILE --dry-run` then `--apply` | CSV header `name,email,initial-password` (template in `examples/members-template.csv`); adds accounts only, never overwrites credentials; `--skip-existing` ignores known emails. `chmod 600` the CSV, delete it afterwards, and give members their passwords privately |
+| `import-contacts.mjs FILE --dry-run` then `--apply` | Needs the profile migration. CSV has an `email` column plus any of `address`, `home-phone`, `work-phone`, `cell-phone` (template in `examples/contacts-template.csv`). Members are matched by email; blank cells never clear anything; existing values are kept unless `--overwrite`. Inactive or unknown emails reject the whole file. `chmod 600` the CSV and delete it afterwards |
 | `manage.mjs preview` | Fictional data for an isolated preview only (`PREVIEW_MODE=1`), never real data |
 
 `manage.mjs` commands that change accounts need an interactive terminal.
