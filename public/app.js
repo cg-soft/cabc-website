@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+92de07c00942";
+  const FRONTEND_VERSION = "1.0.1+91da3f0cd6b2";
   const EXPECTED_BACKEND_VERSION = "1.0.1+920a6e5af238";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -1009,7 +1009,7 @@
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Update password</button></form>`;
     return `${other ? `<section class="acting-context" role="status" aria-label="Administrator editing"><div><strong>Editing ${name}’s profile</strong><span>Signed in as ${esc(state.user.name)}. Changes to contact details, email preferences and password are logged.</span></div></section>` : ""}
       <p class="profile-identity"><strong>${name}</strong><span>${esc(data.member.email)}</span></p>
-      <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. Visible only to ${other ? `${name} and` : "you and"} club administrators.</p>${contact}</section>
+      <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. These details appear on the club roster, which every member can view and print.</p>${contact}</section>
       <section class="profile-section"><h2>Email notifications</h2>${email}</section>
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
