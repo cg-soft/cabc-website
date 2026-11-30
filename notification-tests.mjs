@@ -14,12 +14,11 @@ import { migrateNotifications } from "./migrate.mjs";
 import { preference, setPreference, queueChanges, entrySnapshot, processQueue, mailConfiguration, renderMail } from "./notifications.mjs";
 import { runWorker } from "./mail-worker.mjs";
 
-for (const success of [true, false]) test(`email preference dialog unlocks after ${success ? "saving" : "an API error"}`, async () => {
-  const handlers = {}, closer = { disabled: false }, submit = { isConnected: true }, error = { isConnected: true };
-  const dialog = { dataset: {}, open: true, addEventListener() {},
-    querySelectorAll: () => [closer], close() { this.open = false; } };
+for (const success of [true, false]) test(`profile email form re-enables after ${success ? "saving" : "an API error"}`, async () => {
+  const handlers = {}, submit = { isConnected: true }, error = { isConnected: true };
+  const dialog = { dataset: {}, open: false, addEventListener() {}, querySelectorAll: () => [] };
   const toast = { classList: { add() {}, remove() {} } };
-  let respond;
+  let respond, request;
   const sandbox = {
     document: {
       querySelector: selector => selector === "#dialog" ? dialog : selector === "#toast" ? toast : {},
@@ -27,22 +26,20 @@ for (const success of [true, false]) test(`email preference dialog unlocks after
     },
     window: { addEventListener() {} }, setTimeout() {}, clearTimeout() {},
     FormData: class { [Symbol.iterator]() { return [["enabled", "false"]][Symbol.iterator](); } },
-    fetch: () => new Promise(resolve => { respond = resolve; })
+    fetch: (url, options) => new Promise(resolve => { request = { url, options }; respond = resolve; })
   };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();", "  window.state = state;\n})();"), sandbox);
   sandbox.window.state.user = { id: 1, role: "member" };
-  const form = { id: "email-preferences-form", querySelector: selector => selector === '[type="submit"]' ? submit : error };
+  const form = { id: "profile-email-form", dataset: { delegated: "false", member: "1", name: "Member" }, querySelector: selector => selector === '[type="submit"]' ? submit : error };
   const pending = handlers.submit({ preventDefault() {}, target: form });
-  assert.equal(dialog.dataset.memberPending, "true"); assert.equal(closer.disabled, true);
+  assert.equal(submit.disabled, true);
   respond({ ok: success, status: success ? 200 : 503, json: async () => success ? { enabled: false } : { error: "Fictional API failure" } });
   await pending;
-  assert.equal(dialog.dataset.memberPending, undefined); assert.equal(closer.disabled, false);
+  assert.match(request.url, /\/api\/email\/preferences$/);
+  assert.deepEqual(JSON.parse(request.options.body), { enabled: false });
   assert.equal(submit.disabled, false);
   if (!success) assert.match(error.textContent, /Fictional API failure/);
-  dialog.open = true;
-  await handlers.click({ target: { closest: selector => selector === "[data-action]" ? { dataset: { action: "close-dialog" } } : null } });
-  assert.equal(dialog.open, false, "Cancel remains usable on the next dialog");
 });
 
 function fixture(t) {
@@ -121,10 +118,11 @@ test("outbox and calendar writes roll back together on failure", async t => {
   assert.equal(f.db.prepare("SELECT count(*) n FROM entries").get().n, 0);
   assert.equal(f.db.prepare("SELECT count(*) n FROM notification_preferences").get().n, 0);
 });
-test("opt-out defaults on, is self-only, persists and suppresses new queued mail", async t => {
+test("opt-out defaults on, members change only their own, persists and suppresses new queued mail", async t => {
   const f = await apiFixture(t);
   assert.equal((await f.request("/email/preferences", { token: f.one })).body.enabled, true);
-  assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.admin, body: { memberId: f.ids["Member One"], enabled: false } })).status, 400);
+  assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.two, body: { memberId: f.ids["Member One"], enabled: false } })).status, 403);
+  assert.equal((await f.request("/email/preferences", { token: f.one })).body.enabled, true);
   assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.one, body: { enabled: "false" } })).status, 400);
   assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.one, body: { enabled: false } })).status, 200);
   await f.request("/games/1/entry", { method: "POST", token: f.two, body: { partnerId: f.ids["Member One"] } });

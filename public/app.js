@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+9a7f9f973cae";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+12ddc87011ff";
+  const FRONTEND_VERSION = "1.0.1+6564937edbc8";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+19c8917141c2";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-11-29", "Added a Profile page with contact details, and a printable roster for administrators."],
     ["2026-11-26", "Email notices now use the email address of the member who triggered them as Reply-To."],
     ["2026-11-26", "Remembered sign-in now renews for 30 days on each visit."],
     ["2026-11-25", "Replaced the homepage slides with a second club collage, with a taller version for phones."],
@@ -166,6 +167,8 @@
     else if (screen === "help") renderHelp();
     else if (screen === "calendar" && state.user) renderCalendar();
     else if (screen === "documents" && state.user) renderDocuments();
+    else if (screen === "profile" && state.user) renderProfile();
+    else if (screen === "roster" && state.user) renderRoster();
     else renderLogin();
     window.scrollTo(0, 0);
   }
@@ -322,7 +325,7 @@
   function calendarShell() {
     return header(`${state.user.role === "admin" ? `<div id="acting-controls"><span class="identity">${esc(state.user.name)}</span></div>` : `<span class="identity">${esc(state.user.name)}</span>`}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
       `<main class="calendar-page"><div class="calendar-heading"><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
-      <div class="admin-actions">${button("Documents", "documents", "quiet")}${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${button("Change password", "change-password", "quiet")}<span id="email-settings"></span>${state.user.role === "admin" ? `${button("Add member", "add-member", "quiet")}${button("Reset member password", "reset-member-password", "quiet")}${button("Deactivate member", "deactivate-member", "quiet")}${button("+ Add date", "add-date", "primary")}` : ""}</div></div>
+      <div class="admin-actions">${button("Documents", "documents", "quiet")}${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${button("Profile", "profile", "quiet")}${state.user.role === "admin" ? `${button("Roster", "roster", "quiet")}${button("Add member", "add-member", "quiet")}${button("Deactivate member", "deactivate-member", "quiet")}${button("+ Add date", "add-date", "primary")}` : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
       ${state.user.role === "admin" ? '<div id="acting-status"></div>' : ""}
       <div id="calendar-content" aria-busy="true"><div class="loading-surface">Loading the calendar…</div></div>${installHelp()}</main>`;
@@ -359,8 +362,6 @@
     return `${count} ${count === 1 ? "team" : "teams"}`;
   }
   function drawCalendar() {
-    const emailSettings = document.querySelector("#email-settings");
-    if (emailSettings) emailSettings.innerHTML = state.calendar.notificationsAvailable ? button("Email notifications", "email-settings", "quiet") : "";
     const { games, entries, today } = state.calendar;
     drawActingControls();
     if (!state.calendar.months.length) {
@@ -582,6 +583,12 @@
       state.generation++;
       drawCalendar(); return;
     }
+    const profileSelect = event.target.closest("select[data-profile-member]");
+    if (profileSelect) {
+      state.profileMemberId = profileSelect.value ? Number(profileSelect.value) : null;
+      void loadProfile(); return;
+    }
+    if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
     const select = event.target.closest('select[data-show="wildcard"]');
     if (!select) return;
     if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = state.showWildcard || ""; return; }
@@ -605,7 +612,7 @@
     if (!control || control.disabled) return;
     const action = control.dataset.action;
     try {
-      if (["home", "about", "help", "login", "documents", "calendar"].includes(action)) { location.hash = `#${action}`; return; }
+      if (["home", "about", "help", "login", "documents", "calendar", "profile", "roster"].includes(action)) { location.hash = `#${action}`; return; }
       if (action === "documents-back") { route(); return; }
       if (action === "documents-retry") { await loadDocuments(); return; }
       if (["upload-document", "edit-document", "delete-document"].includes(action)) {
@@ -662,29 +669,7 @@
         } finally { control.textContent = "Export my games"; }
         return;
       }
-      if (action === "email-settings") {
-        const token = sessionIdentity(), result = await api("/email/preferences");
-        if (sessionIdentity() !== token) return;
-        openDialog("Email notifications", `<form id="email-preferences-form"><p>These preferences belong to your signed-in account, ${esc(state.user.name)}, even when acting for another member.</p>
-          <label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${result.enabled ? " selected" : ""}>On (default)</option><option value="false"${result.enabled ? "" : " selected"}>Off</option></select></label>
-          <p class="small-note">Includes partner registrations, cancellations and cancelled games. Turning emails off does not change registrations. Messages already being delivered may still arrive.</p>
-          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save email preferences</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-        return;
-      }
-      if (action === "change-password") {
-        if (!state.user) return;
-        openDialog("Change password", `<form id="password-form">
-          <p>This changes your signed-in account, ${esc(state.user.name)}, even when acting for another member.</p>
-          <p class="small-note" id="password-help">Use 12 to 128 characters. After changing your password, you’ll be signed out on all devices, including this one.</p>
-          <label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
-          <label>New password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" aria-describedby="password-help"></label>
-          <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-          <p class="form-error" role="alert"></p>
-          <button type="submit" class="primary wide">Update password</button>
-          ${button("Cancel", "close-dialog", "quiet wide")}
-        </form>`);
-        dialog.querySelector('[name="currentPassword"]').focus();
-      }
+      if (action === "print-roster") { window.print(); return; }
       if (["previous", "next", "today", "retry"].includes(action)) {
         if (action === "today") { state.month = null; state.selected = null; }
         if (action === "previous" || action === "next") {
@@ -702,30 +687,6 @@
       }
       if (action === "add-member") openDialog("Add a member", `<form id="member-form"><label>Full name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label><label>Email<input name="email" type="email" required maxlength="180" autocomplete="off"></label><label>Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><p class="small-note">Use at least 12 characters. Share the credentials privately with the member.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Create member</button></form>`);
       if (action === "deactivate-member") { control.disabled = true; await chooseDeactivation(); }
-      if (action === "reset-member-password") {
-        if (state.user?.role !== "admin") return;
-        const identity = sessionIdentity();
-        control.disabled = true;
-        try {
-          const result = await api("/members/manage");
-          if (sessionIdentity() !== identity || state.user?.role !== "admin") return;
-          const members = result.members.filter(member => member.active === 1 &&
-            member.id !== state.user.id && !["-Guest-", "-Standby-", "-Unavailable-"].includes(member.name.trim()));
-          if (!members.length) { toast("No other active members are available for password reset."); return; }
-          openDialog("Reset member password", `<form id="reset-member-password-form">
-            <p>Choose the member explicitly. This does not follow the Acting for selector or change your own password.</p>
-            <label>Member<select name="memberId" aria-label="Member" required><option value="">Choose a member…</option>${members.map(member => `<option value="${member.id}">${esc(member.name)} (${esc(member.email)})</option>`).join("")}</select></label>
-            <label>Your administrator password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
-            <label>Member’s new password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128" aria-describedby="reset-password-help"></label>
-            <label>Confirm member’s new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-            <p class="small-note" id="reset-password-help">Use 12 to 128 characters. Share the new password privately with the member; it will not be emailed. Their registrations stay unchanged.</p>
-            <label class="remember-device"><input name="confirm" type="checkbox" value="true" required><span>Reset the selected member’s password and sign them out on every device.</span></label>
-            <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Reset member password</button>${button("Cancel", "close-dialog", "quiet wide")}
-          </form>`);
-          dialog.querySelector('[name="memberId"]').focus();
-        } finally { if (control.isConnected) control.disabled = false; }
-        return;
-      }
       if (action === "acting-reset") {
         if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
         state.actingMemberId = null;
@@ -783,13 +744,6 @@
         }));
         return;
       }
-      if (form.id === "email-preferences-form") {
-        dialog.dataset.memberPending = "true";
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = true; });
-        await api("/email/preferences", "PATCH", { enabled: fields.enabled === "true" });
-        dialog.close(); toast(fields.enabled === "true" ? "Email notifications are on." : "Email notifications are off.");
-        return;
-      }
       if (form.id === "document-form" || form.id === "delete-document-form") {
         const identity = sessionIdentity();
         const rowId = Number(form.dataset.document);
@@ -821,15 +775,33 @@
         location.hash = "#email-opted-out";
         return;
       }
-      if (form.id === "password-form") {
+      if (form.id === "profile-contact-form") {
+        const delegated = form.dataset.delegated === "true";
+        const result = await api("/profile", "PATCH", { ...fields, ...(delegated ? { memberId: Number(form.dataset.member) } : {}) });
+        for (const key of ["address", "homePhone", "workPhone", "cellPhone"]) form.elements[key].value = result.contact[key];
+        toast(delegated ? `Contact details saved for ${result.member.name}.` : "Contact details saved.");
+        return;
+      }
+      if (form.id === "profile-email-form") {
+        const delegated = form.dataset.delegated === "true";
+        const result = await api("/email/preferences", "PATCH", { enabled: fields.enabled === "true", ...(delegated ? { memberId: Number(form.dataset.member) } : {}) });
+        toast(`${delegated ? `${form.dataset.name}: email` : "Email"} notifications are ${result.enabled ? "on" : "off"}.`);
+        return;
+      }
+      if (form.id === "profile-password-form") {
         if (fields.newPassword !== fields.confirmPassword) throw new Error("The new passwords do not match.");
+        if (form.dataset.delegated === "true") {
+          await api(`/members/${Number(form.dataset.member)}/password`, "POST", {
+            currentPassword: fields.currentPassword, newPassword: fields.newPassword,
+            confirmPassword: fields.confirmPassword, confirm: fields.confirm === "true" });
+          form.reset();
+          toast(`Password changed for ${form.dataset.name}. Share it privately; the member is signed out on all devices.`);
+          return;
+        }
         if (fields.newPassword === fields.currentPassword) throw new Error("Choose a new password different from your current password.");
-        dialog.dataset.passwordPending = "true";
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = true; });
         submit.textContent = "Updating…";
         await api("/password", "POST", fields);
         form.reset();
-        dialog.close();
         clearIdentity();
         state.month = null; state.selected = null; state.generation++;
         clearTimeout(toastTimer);
@@ -837,22 +809,6 @@
         document.querySelector("#toast").textContent = "";
         state.loginNotice = "Password changed. Please sign in with your new password.";
         location.hash = "#login";
-        return;
-      }
-      if (form.id === "reset-member-password-form") {
-        if (fields.newPassword !== fields.confirmPassword) throw new Error("The new passwords do not match.");
-        const member = form.querySelector('[name="memberId"]');
-        const targetLabel = member.selectedOptions[0].textContent;
-        dialog.dataset.passwordPending = "true";
-        dialog.querySelectorAll('input, select, [data-action="close-dialog"]').forEach(control => { control.disabled = true; });
-        submit.textContent = "Resetting…";
-        await api(`/members/${Number(fields.memberId)}/password`, "POST", {
-          currentPassword: fields.currentPassword, newPassword: fields.newPassword,
-          confirmPassword: fields.confirmPassword, confirm: fields.confirm === "true"
-        });
-        form.reset();
-        dialog.close();
-        toast(`Password reset for ${targetLabel}. Share the new password privately; the member is signed out on all devices.`);
         return;
       }
       if (form.id === "register-form") {
@@ -944,18 +900,12 @@
         dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = false; });
         if (submit.isConnected) submit.textContent = form.id === "delete-game-form" ? "Delete game" : "Save changes";
       }
-      if (form.id === "deactivate-confirm-form" || form.id === "email-preferences-form") {
+      if (form.id === "deactivate-confirm-form") {
         delete dialog.dataset.memberPending;
         dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = false; });
-        if (submit.isConnected) submit.textContent = form.id === "email-preferences-form" ? "Save email preferences" : "Deactivate member";
+        if (submit.isConnected) submit.textContent = "Deactivate member";
       }
-      if (form.id === "password-form" || form.id === "reset-member-password-form") {
-        delete dialog.dataset.passwordPending;
-        if (form.id === "reset-member-password-form")
-          form.querySelectorAll("input, select").forEach(control => { control.disabled = false; });
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = false; });
-        if (submit.isConnected) submit.textContent = form.id === "password-form" ? "Update password" : "Reset member password";
-      }
+      if (form.id === "profile-password-form" && submit.isConnected) submit.textContent = form.dataset.delegated === "true" ? "Change member’s password" : "Update password";
       if (submit.isConnected) submit.disabled = false;
     }
   });
@@ -985,6 +935,112 @@
       // Missing/expired cookies and offline startup leave normal sign-in available.
       // No credential is copied into browser storage or a URL.
     }
+  }
+  const phoneLine = (label, value) => value ? `<div><span class="roster-label">${label}</span> ${esc(value)}</div>` : "";
+  function renderProfile() {
+    document.title = "Profile | Chinese American Bridge Club";
+    state.profileMemberId = null;
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
+      `<main class="profile-page"><div class="profile-heading"><p class="eyebrow">Your account</p><h1>Profile</h1></div>
+      ${state.user.role === "admin" ? '<div id="profile-picker"></div>' : ""}
+      <div id="profile-content" aria-live="polite" aria-busy="true"><p>Loading your profile…</p></div></main>`;
+    if (state.user.role === "admin") void loadProfilePicker();
+    void loadProfile();
+  }
+  async function loadProfilePicker() {
+    const identity = sessionIdentity(), generation = state.generation;
+    try {
+      const result = await api("/members/manage");
+      const container = document.querySelector("#profile-picker");
+      if (sessionIdentity() !== identity || state.generation !== generation || !container) return;
+      const members = result.members.filter(member => member.active === 1 && member.id !== state.user.id && !["-Guest-", "-Standby-", "-Unavailable-", "-Director-"].includes(member.name.trim()));
+      container.innerHTML = `<label class="profile-picker"><span>Profile of</span><select data-profile-member aria-label="Profile of">
+        <option value="">Myself (${esc(state.user.name)})</option>${members.map(member => `<option value="${member.id}">${esc(member.name)} (${esc(member.email)})</option>`).join("")}</select></label>`;
+    } catch { /* The picker is optional; the administrator can still edit their own profile. */ }
+  }
+  async function loadProfile() {
+    const identity = sessionIdentity(), generation = state.generation;
+    const container = document.querySelector("#profile-content");
+    if (!container) return;
+    container.setAttribute("aria-busy", "true");
+    try {
+      const id = state.profileMemberId;
+      const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
+      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
+      container.innerHTML = profileSections(data);
+    } catch (error) {
+      if (sessionIdentity() !== identity || !container.isConnected) return;
+      if (state.profileMemberId) {
+        state.profileMemberId = null;
+        const select = document.querySelector("select[data-profile-member]"); if (select) select.value = "";
+        toast(error.message); void loadProfile(); return;
+      }
+      container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
+    } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
+  }
+  function profileSections(data) {
+    const other = data.delegated, name = esc(data.member.name);
+    const attrs = `data-member="${data.member.id}" data-delegated="${other}" data-name="${name}"`;
+    const who = other ? `${name}’s` : "your";
+    const contact = !data.contactAvailable ? '<p class="empty-copy">Contact details will be available after the administrator finishes the server update.</p>'
+      : `<form id="profile-contact-form" ${attrs}>
+          <label>Mailing address<textarea name="address" rows="4" maxlength="300" autocomplete="street-address">${esc(data.contact.address)}</textarea></label>
+          <label>Home phone<input name="homePhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel-national"}" value="${esc(data.contact.homePhone)}"></label>
+          <label>Work phone<input name="workPhone" type="tel" maxlength="40" autocomplete="off" value="${esc(data.contact.workPhone)}"></label>
+          <label>Cell phone<input name="cellPhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel"}" value="${esc(data.contact.cellPhone)}"></label>
+          <p class="small-note">All optional. Phone numbers may include an extension, such as (415) 555-0123 x45. Clear a box to remove it.</p>
+          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save contact details</button></form>`;
+    const email = !data.emailAvailable ? '<p class="empty-copy">Email notifications are not installed on this server yet.</p>'
+      : `<form id="profile-email-form" ${attrs}><label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
+          <p class="small-note">Includes partner registrations, cancellations and cancelled games. Turning emails off does not change registrations.</p>
+          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save email preferences</button></form>`;
+    const password = other ? `<form id="profile-password-form" ${attrs}>
+          <label>Your administrator password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
+          <label>${name}’s new password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+          <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+          <p class="small-note">Use 12 to 128 characters. Share the new password privately; it is not emailed. Their registrations stay unchanged.</p>
+          <label class="remember-device"><input name="confirm" type="checkbox" value="true" required><span>Change this member’s password and sign them out on every device.</span></label>
+          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Change member’s password</button></form>`
+      : `<form id="profile-password-form" ${attrs}>
+          <label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
+          <label>New password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+          <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+          <p class="small-note">Use 12 to 128 characters. After changing your password, you’ll be signed out on all devices, including this one.</p>
+          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Update password</button></form>`;
+    return `${other ? `<section class="acting-context" role="status" aria-label="Administrator editing"><div><strong>Editing ${name}’s profile</strong><span>Signed in as ${esc(state.user.name)}. Changes to contact details, email preferences and password are logged.</span></div></section>` : ""}
+      <p class="profile-identity"><strong>${name}</strong><span>${esc(data.member.email)}</span></p>
+      <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. Visible only to ${other ? `${name} and` : "you and"} club administrators.</p>${contact}</section>
+      <section class="profile-section"><h2>Email notifications</h2>${email}</section>
+      <section class="profile-section"><h2>Password</h2>${password}</section>`;
+  }
+  function renderRoster() {
+    if (state.user.role !== "admin") { location.hash = "#calendar"; return; }
+    document.title = "Roster | Chinese American Bridge Club";
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
+      `<main class="roster-page"><div class="roster-heading"><div><p class="eyebrow">Administrators</p><h1>Club roster</h1></div>
+      <div class="roster-controls"><label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>${button("Print roster", "print-roster", "primary")}</div></div>
+      <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
+    void loadRoster();
+  }
+  async function loadRoster() {
+    const identity = sessionIdentity(), generation = state.generation;
+    const container = document.querySelector("#roster-content");
+    if (!container) return;
+    container.setAttribute("aria-busy", "true");
+    try {
+      const inactive = document.querySelector("input[data-roster-inactive]")?.checked;
+      const result = await api(`/roster${inactive ? "?inactive=1" : ""}`);
+      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
+      const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
+      container.innerHTML = `<p class="roster-count">${result.members.length} ${result.members.length === 1 ? "member" : "members"}</p>
+        <table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col">Mailing address</th></tr></thead><tbody>
+        ${result.members.map(member => `<tr><td data-label="Member"><strong>${esc(member.name)}</strong>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
+          <td data-label="Phone">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
+          <td data-label="Address" class="roster-address">${esc(member.address)}</td></tr>`).join("")}</tbody></table>
+        <p class="roster-printed">Chinese American Bridge Club · Printed ${esc(printed)} by ${esc(result.printedBy)} · Confidential: for club business only.</p>`;
+    } catch (error) {
+      if (container.isConnected) container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
+    } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
   }
   function renderDocuments() {
     document.title = "Documents | Chinese American Bridge Club";

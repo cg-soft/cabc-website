@@ -8,6 +8,7 @@ import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { notificationsAvailable, preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
+import { profileAvailable, validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
 import { ROOT, openDatabase, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, requireMemberStatus, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
 const HELP_ASSETS = new Set(Array.from({ length: 6 }, (_, i) => `/help/step-${i + 1}.png`));
@@ -161,6 +162,18 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     if (body.revision !== plan.revision)
       throw new HttpError(409, "This game or its registrations changed. Refresh the calendar and review the action again.");
     return { actor, target, date: plan.game.date, before: schedulingSnapshot(gameId) };
+  }
+  function profileTarget(actor, memberId) {
+    if (memberId === undefined || memberId === null || memberId === actor.id) {
+      const self = db.prepare("SELECT id,name,email FROM members WHERE id=?").get(actor.id);
+      return { ...self, delegated: false };
+    }
+    admin(actor);
+    if (!Number.isSafeInteger(memberId) || memberId <= 0) throw new HttpError(400, "Choose a valid member.");
+    const target = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(memberId);
+    if (!target || target.active !== 1 || wildcardType(target.name))
+      throw new HttpError(409, "That member is no longer available. Choose another active member.");
+    return { id: target.id, name: target.name, email: target.email, delegated: true };
   }
   function auditScheduling(context, gameId, action) {
     if (!context.before) return;
@@ -316,16 +329,41 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           ...(cookieAuth(req) ? { csrfToken: csrfToken(requestToken(req)) } : {}) });
       if (route === "/api/email/preferences" && ["GET", "PATCH"].includes(req.method)) {
         if (!notificationsAvailable(db)) throw new HttpError(503, "Email preferences require the notifications migration and a server restart.");
-        if (body.memberId !== undefined) throw new HttpError(400, "Email preferences apply only to your signed-in account.");
         const enabled = transaction(db, () => {
-          auth(req);
+          const actor = auth(req);
+          const target = profileTarget(actor, body.memberId);
           if (req.method === "PATCH") {
             if (typeof body.enabled !== "boolean") throw new HttpError(400, "Choose whether to receive email notifications.");
-            setPreference(db, user.id, body.enabled);
+            if (target.delegated && !profileAvailable(db)) throw new HttpError(503, "Changing another member's profile requires the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
+            setPreference(db, target.id, body.enabled);
+            if (target.delegated) auditProfile(db, actor, target, "email-preferences", body.enabled ? "on" : "off");
           }
-          return !!preference(db, user.id).enabled;
+          return !!preference(db, target.id).enabled;
         });
         return reply(200, { enabled });
+      }
+      if (route === "/api/profile" && ["GET", "PATCH"].includes(req.method)) {
+        const requested = req.method === "GET"
+          ? (url.searchParams.get("memberId") ? Number(url.searchParams.get("memberId")) : undefined) : body.memberId;
+        const result = transaction(db, () => {
+          const actor = auth(req);
+          const target = profileTarget(actor, requested);
+          const contactAvailable = profileAvailable(db);
+          if (req.method === "PATCH") {
+            if (!contactAvailable) throw new HttpError(503, "Contact details require the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
+            const changed = saveContact(db, target.id, validateContact(body));
+            if (target.delegated && changed.length) auditProfile(db, actor, target, "contact-details", changed.join(", "));
+          }
+          return { member: { id: target.id, name: target.name, email: target.email }, delegated: target.delegated,
+            contactAvailable, contact: contactAvailable ? readContact(db, target.id) : null,
+            emailAvailable: notificationsAvailable(db), emailEnabled: notificationsAvailable(db) ? !!preference(db, target.id).enabled : null };
+        });
+        return reply(200, result);
+      }
+      if (route === "/api/roster" && req.method === "GET") {
+        admin(user);
+        if (!profileAvailable(db)) throw new HttpError(503, "The roster requires the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
+        return reply(200, { members: rosterRows(db, url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
       }
       if (route === "/api/members/manage" && req.method === "GET") {
         admin(user);
@@ -364,6 +402,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
             throw new HttpError(409, "This member changed. Close the form and select the member again.");
           db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
           db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+          if (profileAvailable(db)) auditProfile(db, actor, { id, name: current.name }, "password-reset");
         });
         passwordAttempts.delete(user.id);
         return reply(200, { ok: true });

@@ -116,8 +116,9 @@
   no runtime errors, ordinary/remembered sign-in, and existing calendar flows.
 
 ## Administrator member-password reset
-- Only administrators see Reset member password, beside the member-management
-  controls. Acting for never changes the meaning of Change password.
+- Since the Profile page, administrators change a member's password there by
+  choosing "Profile of" and the member; there is no separate Reset member
+  password button. The calendar's Acting for selector does not affect Profile.
 - Select an active real member other than the signed-in administrator; names and
   emails identify the target. No target is silently inherited from Acting for.
 - Enter the administrator's current password, the member's new 12–128 character
@@ -195,7 +196,7 @@
   games/registration/teams, email preferences, account dialogs and export/install.
 
 ## Opt-out registration/cancellation emails
-- Notifications default on for real members; self-only Email notifications preferences persist and do not follow the acting target.
+- Notifications default on for real members; Email notifications live in Profile, apply to the signed-in member, and administrators can change a member's preference through Profile of (logged). The calendar's Acting for target does not affect them.
 - Registration notifies each changed real participant other than the actual actor once; no-op/rejected requests and standalone team changes enqueue nothing.
 - Cancellation notifies affected members other than the actual actor; a former partner is told they remain registered/unpaired. Game cancellation snapshots all other real registrants before deletion.
 - Queue inserts share the calendar transaction; opt-outs, inactive accounts, placeholders and changed addresses are suppressed, including at send time.
@@ -412,7 +413,7 @@
 - Confirm the favicon loads in the hosted preview; homepage layout remains unchanged.
 
 ## Signed-in password changes
-- Members and admins open Change password beside calendar controls, including an empty calendar.
+- Members and admins open Profile beside calendar controls, including an empty calendar, and change their password in its Password section.
 - Password inputs use current/new-password autocomplete and remain masked.
 - Enforce current password, 12–128 character replacement, matching confirmation and a different replacement.
 - Wrong current password shows an inline error without signing the member out.
@@ -434,3 +435,10 @@
 - Preserve existing accounts, roles, passwords, games, partnerships and sessions.
 - Confirm imported accounts can log in, change passwords and survive database reopening.
 - Keep actual import, credential delivery and removal of plaintext CSVs as explicit operator steps.
+
+## Profile and roster
+- Profile shows Contact details, Email notifications and Password for the signed-in member; administrators also get a Profile of picker (active real members only).
+- Contact details are optional: a multi-line address (5 lines, 300 characters) and home, work and cell phones (7 to 15 digits, optional extension). Blank clears a field.
+- Members never receive another member's details. Administrators editing someone else see a banner, and changes are logged by field name only.
+- Roster (administrators): active members alphabetically with email, phones and address; Include inactive members; Print roster. Placeholders are omitted.
+- Without the profile migration, contact details and the roster show a clear unavailable message; email and password still work.

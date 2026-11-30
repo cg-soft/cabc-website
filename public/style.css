@@ -412,3 +412,54 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .standalone-app .home .floating-club-logo{top:calc(34px + var(--safe-top))}
   .standalone-app .calendar-page{padding-left:max(var(--space-4),var(--safe-left));padding-right:max(var(--space-4),var(--safe-right))}
 }
+
+/* Profile and roster */
+.profile-page,.roster-page{max-width:720px;margin:0 auto;padding:var(--space-8) var(--space-6)}
+.roster-page{max-width:1080px}
+.profile-heading h1,.roster-heading h1{margin-bottom:var(--space-3)}
+.profile-picker{margin-bottom:var(--space-6)}
+.profile-identity{display:flex;flex-direction:column;gap:var(--space-1);margin:0 0 var(--space-6);overflow-wrap:anywhere}
+.profile-identity span{color:var(--muted);font-size:var(--text-sm)}
+.profile-section{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-6);margin-bottom:var(--space-6)}
+.profile-section h2{margin:0 0 var(--space-2);font-size:var(--text-lg)}
+.profile-section>.small-note{margin:0 0 var(--space-5)}
+.profile-section textarea{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;border-radius:4px;background:var(--white);color:var(--ink);padding:var(--space-3);margin-top:var(--space-2);font:inherit;resize:vertical;line-height:1.45}
+.profile-section .wide{width:100%}
+.profile-header nav,.roster-header nav{flex-wrap:wrap}
+.roster-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-6);margin-bottom:var(--space-6)}
+.roster-controls{display:flex;align-items:center;gap:var(--space-5);flex-wrap:wrap}
+.roster-controls label{margin:0}
+.roster-count{margin:0 0 var(--space-3);color:var(--muted);font-size:var(--text-sm)}
+.roster-table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);font-size:var(--text-sm)}
+.roster-table th{text-align:left;background:var(--tint);color:var(--green);font-weight:600;padding:var(--space-3) var(--space-4)}
+.roster-table td{vertical-align:top;padding:var(--space-3) var(--space-4);border-top:1px solid var(--line);overflow-wrap:anywhere}
+.roster-email{color:var(--muted)}
+.roster-address{white-space:pre-line}
+.roster-label{display:inline-block;min-width:3.2em;color:var(--muted)}
+.roster-tag{font-size:var(--text-xs);border:1px solid var(--line);border-radius:3px;padding:0 var(--space-1);color:var(--muted)}
+.roster-printed{display:none}
+@media(max-width:640px){
+  .profile-page,.roster-page{padding:var(--space-6) var(--space-4)}
+  .profile-section{padding:var(--space-4)}
+  .roster-heading{flex-direction:column;align-items:stretch}
+  .roster-table,.roster-table tbody,.roster-table tr,.roster-table td{display:block}
+  .roster-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .roster-table tr{border-top:1px solid var(--line);padding:var(--space-3) 0}
+  .roster-table td{border:0;padding:var(--space-1) var(--space-4)}
+  .roster-table td:empty{display:none}
+  .roster-table td[data-label="Address"]:before{content:"Address";display:block;color:var(--muted);font-size:var(--text-xs)}
+}
+@media print{
+  @page{margin:.6in}
+  body{background:#fff;color:#000}
+  .site-header,.floating-club-logo,.roster-controls,.eyebrow,.toast,#toast,.install-help{display:none!important}
+  .roster-page{max-width:none;padding:0}
+  .roster-heading{margin-bottom:var(--space-3)}
+  .roster-table{background:#fff;border:0;font-size:10pt}
+  .roster-table thead{display:table-header-group}
+  .roster-table tr{break-inside:avoid}
+  .roster-table th{background:#fff;color:#000;border-bottom:1.5px solid #000}
+  .roster-table td{border-top:1px solid #999;padding:4pt 6pt}
+  .roster-email,.roster-label,.roster-count{color:#000}
+  .roster-printed{display:block;margin-top:var(--space-4);font-size:9pt}
+}

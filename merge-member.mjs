@@ -1,4 +1,5 @@
 import { requireMemberStatus, transaction, wildcardType } from "./db.mjs";
+import { profileAvailable } from "./profile.mjs";
 
 const getMember = (db, email) => db.prepare("SELECT id,name,email,role,active FROM members WHERE email=?").get(email);
 const sortMember = (a, b) => a.member_id - b.member_id;
@@ -72,7 +73,13 @@ function planMerge(db, keepEmail, retireEmail) {
   if (deliveries.some(row => row.state === "sending"))
     throw new Error("A notification to the duplicate is in flight. Wait for the mail worker to finish, then retry.");
   const sessions = db.prepare("SELECT count(*) AS n FROM sessions WHERE member_id=?").get(retire.id).n;
-  return { keep, retire, changes, deliveries, sessions, hasOutbox };
+  // Contact details the kept account lacks are copied from the duplicate.
+  const contactCopied = !profileAvailable(db) ? [] : [["address", "address"], ["phone_home", "home phone"], ["phone_work", "work phone"], ["phone_cell", "cell phone"]]
+    .filter(([column]) => {
+      const row = db.prepare(`SELECT (SELECT coalesce(${column},'') FROM members WHERE id=?) AS kept, (SELECT coalesce(${column},'') FROM members WHERE id=?) AS dup`).get(keep.id, retire.id);
+      return !row.kept && row.dup;
+    }).map(([, label]) => label);
+  return { keep, retire, changes, deliveries, sessions, hasOutbox, contactCopied };
 }
 
 export function reviewMemberMerge(db, keepEmail, retireEmail) {
@@ -84,13 +91,14 @@ export function reviewMemberMerge(db, keepEmail, retireEmail) {
   } catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-export function describeMemberMerge({ keep, retire, changes, deliveries, sessions }) {
+export function describeMemberMerge({ keep, retire, changes, deliveries, sessions, contactCopied = [] }) {
   // Member and game labels come from the database. Keep terminal controls out
   // of the review prompt without changing their stored values.
   const clean = value => value.replace(/[\p{Cc}\p{Cf}]/gu, "?");
   const account = member => `${clean(member.name)} <${clean(member.email)}> (${member.role})`;
   const lines = [`Keep: ${account(keep)}`, `Retire: ${account(retire)}`,
     `${sessions} duplicate session(s) will be revoked; ${deliveries.length} queued notification(s) will be skipped.`];
+  if (contactCopied.length) lines.push(`Contact details copied to the kept account: ${contactCopied.join(", ")}.`);
   if (!changes.length) lines.push("No scheduled registrations to transfer.");
   for (const { game, duplicateEntry, hasTeam, partnerName } of changes) {
     const action = duplicateEntry ? "combine identical registrations" : "transfer registration";
@@ -122,6 +130,9 @@ export function applyMemberMerge(db, reviewed) {
       for (const row of afterTeams)
         if (!remaining.has(row.member_id)) insertTeam.run(game.id, row.member_id, row.team_id);
     }
+    if (current.contactCopied.length) for (const column of ["address", "phone_home", "phone_work", "phone_cell"])
+      db.prepare(`UPDATE members SET ${column}=(SELECT ${column} FROM members WHERE id=?) WHERE id=? AND coalesce(${column},'')=''`)
+        .run(current.retire.id, current.keep.id);
     db.prepare("UPDATE members SET active=0,deactivated_at=?,deactivated_by=NULL WHERE id=?")
       .run(new Date().toISOString(), current.retire.id);
     if (current.hasOutbox) db.prepare(`UPDATE notification_outbox SET state='skipped',locked_until=NULL,
