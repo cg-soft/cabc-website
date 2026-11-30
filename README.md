@@ -8,13 +8,13 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 
 | | Members | Administrators (in the browser) | Command line only (operator) |
 |---|---|---|---|
-| Account | Sign in, optionally remember this device; Profile (contact details, email notifications, password); Help; About | Everything members can do, plus the Profile of any active member | Create first administrator, reset a forgotten password, promote, demote |
+| Account | Sign in, optionally remember this device; Profile (contact details, email notifications, password); print the member roster; Help; About | Everything members can do, plus the Profile of any active member | Create first administrator, reset a forgotten password, promote, demote |
 | Calendar | Register alone or with a partner, cancel own registration, see all pairs and teams for a date | Add, edit and delete games (Pairs or Teams) | |
 | Show selector | All members, My Own Dates, `-Guest-`, `-Standby-`, `-Unavailable-`, `-Director-` schedules | | |
 | Teams | Combine two complete pairs on a Teams date; leave a team | | |
 | Export | Download own upcoming games as `.ics` | | |
 | Documents | Open and download PDFs shared with all members | Upload, replace, delete, choose visibility | |
-| Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), print the roster | Bulk-import from CSV, merge duplicate accounts |
+| Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), include inactive members on the roster | Bulk-import from CSV, merge duplicate accounts |
 | On behalf of others | | Acting for: register, cancel and form teams for any active member; assign `-Director-` | |
 | Reports | | | Login history, pair frequency |
 | Maintenance | | | Database migrations, backups, email worker, release stamping |
@@ -30,7 +30,7 @@ Administrator status is never changed from the website: promotion and demotion a
 - **Placeholders.** Shared accounts that cannot sign in and can be used by several members in one game: `-Guest-` completes a pair with an unregistered guest (and can form teams); `-Standby-` and `-Unavailable-` are member states that are not pairs, cannot form teams and cannot be picked as a partner. `-Director-` marks directing duty; everyone can see it, only administrators can register it, and it takes no pair or team slot.
 - **Show.** Switches the calendar between all members, My Own Dates (every upcoming assignment across all months) and a placeholder's upcoming schedule.
 - **Export my games.** Downloads `cabc-my-games.ics` with the member's own registrations from today onward (no names, emails or tokens). It is a snapshot and does not update when games change.
-- **Profile.** One page for optional contact details (a multi-line mailing address and home, work and cell phone numbers), email notifications and password. Members see and edit only their own details; no other member can see them. Phone numbers get light validation (7 to 15 digits, optional extension); addresses are limited to 5 lines and 300 characters.
+- **Profile.** One page for optional contact details (a multi-line mailing address and home, work and cell phone numbers), email notifications and password. Members edit only their own details, but every active member's details appear on the roster, so enter only what you are happy to share with the club. Phone numbers get light validation (7 to 15 digits, optional extension); addresses are limited to 5 lines and 300 characters.
 - **Email.** Registration and cancellation notices are on by default and each member can opt out, from Profile or from a link in the email. The Reply-To is the member who triggered the notice. People are not notified of their own actions. Game cancellation is treated like a member cancellation. Mail comes from calendar@cabc.club.
 - **Documents.** PDFs that administrators share with all members open in the page or download.
 - **Help and About.** Help has an illustrated sign-in and partner guide. About has the club details, a collapsed Website version panel and a dated list of recent changes.
@@ -44,7 +44,7 @@ Controls appear above the calendar after signing in as an administrator.
 - **Add member.** Creates an account with a password you pass on privately; the site does not email passwords. Placeholders (`-Guest-`, `-Standby-`, `-Unavailable-`, `-Director-`) are ordinary members with those exact names, created once through Add member. `-Director-` is needed before directors can be assigned.
 - **Deactivate member.** Review, then confirm. It signs the person out, blocks login and partner selection, and cancels registrations from today onward; past records and names stay. The last active administrator is protected, and password resets, promotion and imports never reactivate an account.
 - **Profile of another member.** On Profile, choose "Profile of" and pick a member to edit their contact details, email notifications or password. A banner names the member. Changing a password needs your own password and a confirmation box, ends all of that member's sessions and does not force a change at next login. Each change on someone's behalf is logged (who, whom, which fields; never values or passwords).
-- **Roster.** Prints every active member with email, phone numbers and mailing address, alphabetically by name as stored; tick Include inactive members to add the rest. Placeholders are left out. Administrators only.
+- **Roster.** Every member can open and print the active roster with email, phone numbers and mailing address, alphabetically by name as stored. Placeholders are left out. Administrators can tick Include inactive members to add the rest.
 - **Acting for.** Manage another active member's registration, partner or placeholder status and team without signing in as them. A banner names the target; your own password and document controls stay yours (Profile has its own member picker). Delegated changes are written to an audit table, and stale game reviews are rejected.
 - **Documents.** Upload a PDF (10 MB each, 250 MB in total) with a title, optional description and visibility: Administrators only (default) or All members, which needs an explicit checkbox. Edit or replace, or delete with confirmation. Permissions follow the signed-in account, never Acting for.
 

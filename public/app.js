@@ -1,10 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+5b607ba7ab83";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+f5da14157544";
+  const FRONTEND_VERSION = "1.0.1+92de07c00942";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+920a6e5af238";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
-    ["2026-11-29", "Added a Profile page with contact details, and a printable roster for administrators."],
+    ["2026-11-29", "Added a Profile page with contact details, and a printable roster for all members."],
     ["2026-11-26", "Email notices now use the email address of the member who triggered them as Reply-To."],
     ["2026-11-26", "Remembered sign-in now renews for 30 days on each visit."],
     ["2026-11-25", "Replaced the homepage slides with a second club collage, with a taller version for phones."],
@@ -325,7 +325,7 @@
   function calendarShell() {
     return header(`${state.user.role === "admin" ? `<div id="acting-controls"><span class="identity">${esc(state.user.name)}</span></div>` : `<span class="identity">${esc(state.user.name)}</span>`}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
       `<main class="calendar-page"><div class="calendar-heading"><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
-      <div class="admin-actions">${button("Documents", "documents", "quiet")}${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${button("Profile", "profile", "quiet")}${state.user.role === "admin" ? `${button("Roster", "roster", "quiet")}${button("Add member", "add-member", "quiet")}${button("Deactivate member", "deactivate-member", "quiet")}${button("+ Add date", "add-date", "primary")}` : ""}</div></div>
+      <div class="admin-actions">${button("Documents", "documents", "quiet")}${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${button("Profile", "profile", "quiet")}${button("Roster", "roster", "quiet")}${state.user.role === "admin" ? `${button("Add member", "add-member", "quiet")}${button("Deactivate member", "deactivate-member", "quiet")}${button("+ Add date", "add-date", "primary")}` : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
       ${state.user.role === "admin" ? '<div id="acting-status"></div>' : ""}
       <div id="calendar-content" aria-busy="true"><div class="loading-surface">Loading the calendar…</div></div>${installHelp()}</main>`;
@@ -1014,11 +1014,10 @@
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
   function renderRoster() {
-    if (state.user.role !== "admin") { location.hash = "#calendar"; return; }
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-      `<main class="roster-page"><div class="roster-heading"><div><p class="eyebrow">Administrators</p><h1>Club roster</h1></div>
-      <div class="roster-controls"><label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>${button("Print roster", "print-roster", "primary")}</div></div>
+      `<main class="roster-page"><div class="roster-heading"><div><p class="eyebrow">Members</p><h1>Club roster</h1></div>
+      <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print roster", "print-roster", "primary")}</div></div>
       <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
     void loadRoster();
   }

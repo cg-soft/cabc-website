@@ -439,6 +439,6 @@
 ## Profile and roster
 - Profile shows Contact details, Email notifications and Password for the signed-in member; administrators also get a Profile of picker (active real members only).
 - Contact details are optional: a multi-line address (5 lines, 300 characters) and home, work and cell phones (7 to 15 digits, optional extension). Blank clears a field.
-- Members never receive another member's details. Administrators editing someone else see a banner, and changes are logged by field name only.
-- Roster (administrators): active members alphabetically with email, phones and address; Include inactive members; Print roster. Placeholders are omitted.
+- Members edit only their own details; the roster shows every active member's details to all members. Administrators editing someone else see a banner, and changes are logged by field name only.
+- Roster (all members): active members alphabetically with email, phones and address; Print roster. Administrators also get Include inactive members. Placeholders are omitted.
 - Without the profile migration, contact details and the roster show a clear unavailable message; email and password still work.

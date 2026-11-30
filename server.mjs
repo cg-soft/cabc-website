@@ -361,9 +361,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         return reply(200, result);
       }
       if (route === "/api/roster" && req.method === "GET") {
-        admin(user);
+        // Any signed-in member may read the active roster; inactive members are administrator-only.
         if (!profileAvailable(db)) throw new HttpError(503, "The roster requires the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
-        return reply(200, { members: rosterRows(db, url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
+        return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
       }
       if (route === "/api/members/manage" && req.method === "GET") {
         admin(user);

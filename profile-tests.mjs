@@ -122,11 +122,14 @@ test("administrator password changes through Profile are logged and sign the mem
   assert.equal((await f.request("/login", { method: "POST", body: { email: "jamiewu@example.test", password: next } })).status, 200);
 });
 
-test("the roster is administrator-only, omits placeholders and honours the inactive option", async t => {
+test("every member can read the active roster; inactive members are administrator-only; placeholders are omitted", async t => {
   const f = await fixture(t);
   await f.request("/profile", { method: "PATCH", token: f.tokens.jamie, body: { address: "12 Main St", cellPhone: "415-555-0123" } });
-  assert.equal((await f.request("/roster", { token: f.tokens.jamie })).status, 403);
   assert.equal((await f.request("/roster")).status, 401);
+  const asMember = await f.request("/roster?inactive=1", { token: f.tokens.jamie });
+  assert.equal(asMember.status, 200);
+  assert.deepEqual(asMember.body.members.map(m => m.name), ["Alex Chen", "Jamie Wu", "Robin Lin"]);
+  assert.equal(asMember.body.printedBy, "Jamie Wu");
   const roster = await f.request("/roster", { token: f.tokens.admin });
   assert.equal(roster.status, 200);
   assert.deepEqual(roster.body.members.map(m => m.name), ["Alex Chen", "Jamie Wu", "Robin Lin"]);
