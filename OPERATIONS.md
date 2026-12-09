@@ -37,7 +37,7 @@ Then add members through Add member in the browser, or in bulk with the importer
 ## Upgrading
 
 1. **Back up first** (`backup.mjs run`).
-2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `migrate.mjs`, `import-members.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `app.cjs`, the `*.sql` schemas and `package.json`.
+2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `migrate.mjs`, `import-members.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `categories.mjs`, `app.cjs`, the `*.sql` schemas and `package.json`.
 3. **Migrate** only when the release adds a table or column (below). Run each pending migration once with the same `DB_PATH`. They are additive, repeatable and report "already present" if installed.
 4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers.
 5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
@@ -56,6 +56,7 @@ Run in this order on an older database; skip any already applied.
 | `migrate.mjs documents` | Documents tables | Members-only PDFs |
 | `migrate.mjs login-history` | Login history table | Sign-in history (sign-in works without it but records nothing) |
 | `migrate.mjs profile` | Four contact columns on members and a profile audit table | Contact details, roster, administrator edits of another member's profile |
+| `migrate.mjs game-categories` | One category column on games; existing dates become Club game | Club championship, Club appreciation game and STAC categories (dates work without it as plain club games) |
 
 New databases created with `init` include everything. Without the profile migration, Profile still handles email and password for the signed-in member; administrator edits of another member's email preference need it, and password changes work but are not logged. Features with no migration: placeholders and `-Director-`, My Own Dates, Export, Help, remembered sign-in, edit and delete games, the pair report and the member merge. `-Director-` needs the placeholder member created once through Add member.
 

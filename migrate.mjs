@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, privateFile, installMemberStatus } from "./db.mjs";
 import { installProfile } from "./profile.mjs";
+import { installCategories } from "./categories.mjs";
 
 export function migrateGameNames(filename = process.env.DB_PATH || path.join(ROOT, "data/club.sqlite")) {
   const file = privateFile(filename);
@@ -226,11 +227,35 @@ export function migrateProfile(filename = process.env.DB_PATH || path.join(ROOT,
   } catch (error) { if (pending) db.exec("ROLLBACK"); throw error; }
   finally { db.close(); }
 }
+export function migrateGameCategories(filename = process.env.DB_PATH || path.join(ROOT, "data/club.sqlite")) {
+  const file = privateFile(filename);
+  if (!existsSync(file)) throw new Error("Database not found. Check DB_PATH; migration will not initialize a replacement.");
+  const db = new DatabaseSync(file);
+  let pending = false;
+  try {
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000;");
+    if (db.prepare("PRAGMA user_version").get().user_version !== 1) throw new Error("Unsupported database schema.");
+    db.exec("BEGIN IMMEDIATE"); pending = true;
+    if (!db.prepare("PRAGMA table_info(games)").all().some(c => c.name === "event_type"))
+      throw new Error("Run node migrate.mjs team-events first.");
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='metadata'").all().map(row => row.name);
+    const counts = () => Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT count(*) AS n FROM "${table.replace(/"/g, '""')}"`).get().n]));
+    const before = counts();
+    const applied = installCategories(db);
+    db.prepare("SELECT id,category FROM games LIMIT 0").all();
+    const after = counts();
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error("Row counts changed; migration rolled back.");
+    db.prepare("INSERT INTO metadata(key,value) VALUES('migration:009-game-categories',?) ON CONFLICT(key) DO NOTHING").run(new Date().toISOString());
+    db.exec("COMMIT"); pending = false;
+    return { applied, before, after };
+  } catch (error) { if (pending) db.exec("ROLLBACK"); throw error; }
+  finally { db.close(); }
+}
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const command = process.argv[2];
-    if (!["game-names", "team-events", "member-status", "registration-audit", "notifications", "documents", "login-history", "profile"].includes(command)) throw new Error("Usage: node migrate.mjs game-names | team-events | member-status | registration-audit | notifications | documents | login-history | profile");
-    const result = command === "profile" ? migrateProfile() : command === "login-history" ? migrateLoginHistory() : command === "documents" ? migrateDocuments() : command === "notifications" ? migrateNotifications() : command === "registration-audit" ? migrateRegistrationAudit() : command === "member-status" ? migrateMemberStatus() : command === "team-events" ? migrateTeamEvents() : migrateGameNames();
+    if (!["game-names", "team-events", "member-status", "registration-audit", "notifications", "documents", "login-history", "profile", "game-categories"].includes(command)) throw new Error("Usage: node migrate.mjs game-names | team-events | member-status | registration-audit | notifications | documents | login-history | profile | game-categories");
+    const result = command === "game-categories" ? migrateGameCategories() : command === "profile" ? migrateProfile() : command === "login-history" ? migrateLoginHistory() : command === "documents" ? migrateDocuments() : command === "notifications" ? migrateNotifications() : command === "registration-audit" ? migrateRegistrationAudit() : command === "member-status" ? migrateMemberStatus() : command === "team-events" ? migrateTeamEvents() : migrateGameNames();
     console.log(result.applied ? `${command} migration applied.` : `${command} schema already present; no duplicate changes.`);
     console.log("Before:", result.before);
     console.log("After: ", result.after);

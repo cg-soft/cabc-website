@@ -4,6 +4,7 @@ import { mkdirSync, existsSync, readFileSync, chmodSync, lstatSync, realpathSync
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installProfile } from "./profile.mjs";
+import { installCategories } from "./categories.mjs";
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = 1;
@@ -62,6 +63,7 @@ export function openDatabase(filename = process.env.DB_PATH || path.join(ROOT, "
           db.exec(readFileSync(path.join(ROOT, "documents-schema.sql"), "utf8"));
           db.exec(readFileSync(path.join(ROOT, "login-history-schema.sql"), "utf8"));
           installProfile(db);
+          installCategories(db);
         }
         db.exec("COMMIT");
       }

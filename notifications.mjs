@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { gameTitle } from "./categories.mjs";
 import { transaction, wildcardType } from "./db.mjs";
 
 export const MAIL_FROM = { name: "CABC Calendar", address: "calendar@cabc.club" };
@@ -37,7 +38,7 @@ export function queueChanges(db, { game, before, after, actor, cancelledGame = f
     const partner = next?.partner_id
       ? db.prepare("SELECT name FROM members WHERE id=?").get(next.partner_id)?.name || null : null;
     const kind = cancelledGame ? "game-cancelled" : !next ? "cancelled" : old?.partner_id && !next.partner_id ? "partner-cancelled" : "registered";
-    const payload = { kind, memberName: member.name, game: { id: game.id, date: game.date, time: game.time, name: game.name },
+    const payload = { kind, memberName: member.name, game: { id: game.id, date: game.date, time: game.time, name: game.name, ...(game.category && game.category !== "club-game" && game.event_type !== "teams" ? { category: game.category } : {}) },
       partner, actorName: actor.name, actorEmail, delegated: actor.id !== id };
     db.prepare("INSERT INTO notification_outbox(id,event_id,member_id,email,payload_json,created_at,next_attempt) VALUES(?,?,?,?,?,?,?)")
       .run(randomBytes(16).toString("hex"), event, id, member.email, JSON.stringify(payload), now, now);
@@ -64,7 +65,7 @@ export function renderMail(payload, token, site = "https://cabc.club") {
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${game.date}T12:00:00Z`));
   const [hour, minute] = game.time.split(":").map(Number);
   const time = `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "am" : "pm"} Pacific`;
-  const title = game.name || "Club game";
+  const title = gameTitle(game);
   const marker = partner && wildcardType(partner);
   const status = marker === "unavailable" ? "Your status is Unavailable; you are not registered to play."
     : marker === "standby" ? "Your status is Standby."

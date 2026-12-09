@@ -257,7 +257,7 @@
 
 ## Edit and delete games
 - Administrators see Edit game and Delete game on the selected current/future game's dance card; members and past games have no such controls.
-- Edit opens with the stored name/date/time and fixed event type. Saving preserves game ID, every registration, partnership and team; the calendar follows a moved game to its new month.
+- Edit opens with the stored name/date/time, a category choice for pairs games, and a fixed Pairs or Teams type. Saving preserves game ID, every registration, partnership and team; the calendar follows a moved game to its new month.
 - Validate real current/future dates, 24-hour time, name length and duplicate dates; rejected edits leave all data intact.
 - Delete reviews the exact name/date/time, registered-member and team counts, then requires an explicit Delete game confirmation; Cancel is initially focused.
 - Delete atomically removes only that game and its entries/teams. Other games/accounts/sessions remain intact; deleting a month's last game selects another available month, or the global empty state.
@@ -317,7 +317,7 @@
 - Recheck authentication, pair/team registration, exports, password form and administrator dialogs.
 
 ## Team events
-- Admin selects Pairs (default) or Teams when adding a date; existing dates remain Pairs.
+- Admin selects Club game (default), Club championship, Club appreciation game, STAC or Teams when adding a date; existing dates remain Club games. Pairs or Teams is fixed; a pairs game's category can be edited later and never touches registrations. A non-default category is tagged on the calendar, dance card and My Own Dates, and appears in notification subjects, calendar files and the pair report. Teams dates have no category.
 - Calendar desktop/mobile identifies team events and shows completed-team counts.
 - Pair registration is unchanged; singles cannot form teams until paired.
 - Either member of either complete pair can immediately combine with one other available complete pair.
