@@ -385,10 +385,6 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .month-controls{margin-left:auto;flex-wrap:wrap;width:100%}
   .month-nav h2{font-size:1.4rem}
   .month-nav .compact{font-size:var(--text-xs);padding:var(--space-2)}
-  .site-header:has(.view-picker){position:static}
-  .site-header nav:has(.view-picker){flex-direction:column;align-items:stretch;flex:1;gap:var(--space-3)}
-  .site-header nav:has(.view-picker)>button{align-self:flex-end}
-  .view-picker,#acting-controls{width:auto}
   .icon-button{width:32px}
   .day{height:81px;min-height:81px;padding:var(--space-2) var(--space-1)}
   .game-time{font-size:var(--text-xs);letter-spacing:-.04em}
@@ -482,3 +478,11 @@ dialog .small-note{margin-bottom:var(--space-5)}
 }
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .schedule-pane .acting-identity + .wildcard-schedule, .schedule-pane .acting-identity { margin-bottom: 14px; }
+
+/* Phones and large phones in landscape: View on its own line, Log out at the right edge. */
+@media(max-width:640px){
+  .site-header:has(.view-picker){position:static}
+  .site-header nav:has(.view-picker){flex-direction:column;align-items:stretch;flex:1;gap:var(--space-3)}
+  .site-header nav:has(.view-picker)>button{align-self:flex-end}
+  .view-picker,#acting-controls{width:auto}
+}
