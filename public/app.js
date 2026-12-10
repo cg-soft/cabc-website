@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+4b6bdbe767cd";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
+  const FRONTEND_VERSION = "1.0.1+572784767b13";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+4996926d953e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
     ["2026-12-10", "Replaced Home with the View menu, which also has an Accounts page for administrators."],
     ["2026-12-10", "The View menu now holds the calendar, schedules, Documents, Profile, Roster and About."],
     ["2026-12-10", "The roster page has a search box for names, email, phones and addresses, ready to type."],
@@ -81,11 +82,11 @@
   const currentView = () => {
     const screen = location.hash.slice(1);
     if (screen !== "calendar") return screen;
-    return state.showWildcard === "own" ? "own" : state.showWildcard ? `w${state.showWildcard}` : "calendar";
+    return state.showWildcard === "own" || state.showWildcard === "open" ? state.showWildcard : state.showWildcard ? `w${state.showWildcard}` : "calendar";
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
-    return [option("calendar", "Calendar"), option("own", "My Own Dates"), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
+    return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
       option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
@@ -116,7 +117,7 @@
   function drawActingControls() {
     const container = document.querySelector("#acting-controls");
     if (!container) return;
-    container.hidden = location.hash === "#calendar" && state.showWildcard !== null && state.showWildcard !== "own";
+    container.hidden = location.hash === "#calendar" && state.showWildcard !== null && state.showWildcard !== "own" && state.showWildcard !== "open";
     const restoreFocus = document.activeElement === container.querySelector("select");
     const status = document.querySelector("#acting-status");
     if (status) status.replaceChildren();
@@ -402,7 +403,7 @@
   }
   function drawCalendar() {
     const { games, entries, today } = state.calendar;
-    if (state.showWildcard && state.showWildcard !== "own" && !wildcardById(state.showWildcard)) state.showWildcard = null;
+    if (state.showWildcard && state.showWildcard !== "own" && state.showWildcard !== "open" && !wildcardById(state.showWildcard)) state.showWildcard = null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
@@ -482,6 +483,17 @@
       ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
       <p class="small-note">Read-only view. Choose Calendar in the View menu to register or change a date.</p>`;
   }
+  function openDatesPanel() {
+    const member = schedulingMember();
+    const heading = `<div class="dance-date-header"><div><h2>Dates to register</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div></div>`;
+    // Older servers do not send the full list of upcoming games; never show a partial list as complete.
+    if (!Array.isArray(state.calendar.upcomingGames) || !Array.isArray(state.calendar.memberAssignments))
+      return `${heading}<p class="empty-copy" role="status">The list of open dates is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
+    const taken = new Set(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => row.gameId));
+    const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && !taken.has(game.gameId));
+    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+      <p class="small-note">Select a date to open its dance card on the calendar and register. Dates you marked Unavailable or Standby count as registered.</p>`;
+  }
   function ownDatesPanel() {
     const member = schedulingMember();
     const heading = `<div class="dance-date-header"><div><h2>Your schedule</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div></div>`;
@@ -500,6 +512,7 @@
   }
   function danceCard() {
     if (state.showWildcard === "own") return ownDatesPanel();
+    if (state.showWildcard === "open") return openDatesPanel();
     if (state.showWildcard) {
       const panel = wildcardPanel();
       if (panel) return panel;
@@ -630,8 +643,8 @@
     if (!select) return;
     if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = currentView(); return; }
     const view = select.value;
-    if (view === "calendar" || view === "own" || /^w\d+$/.test(view)) {
-      state.showWildcard = view === "own" ? "own" : view === "calendar" ? null : Number(view.slice(1));
+    if (view === "calendar" || view === "own" || view === "open" || /^w\d+$/.test(view)) {
+      state.showWildcard = view === "own" || view === "open" ? view : view === "calendar" ? null : Number(view.slice(1));
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });

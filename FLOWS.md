@@ -72,6 +72,7 @@
 
 ## View menu
 - One View dropdown in the top-level header of every member page, with its label above it like Acting for (each dropdown on its own line on phones, where the header scrolls away), replaces Home, the Show filter and the Documents, Profile and Roster buttons: Calendar, My Own Dates, each wildcard schedule, Documents, Profile, Roster, About, and for administrators Accounts.
+- Open Dates lists every upcoming game the member (or the member being acted for) has no entry for; Unavailable, Standby and Guest entries count as registered. Selecting a date opens its dance card on the calendar. It needs the server's `upcomingGames` list, so it asks for the server upgrade on older servers.
 - Acting for (administrators) sits at the top of the Calendar, My Own Dates and Profile views, not in the header, and chooses whose dates or profile you work on (this replaces the separate Profile of picker). The choice stays in effect across views and is hidden on placeholder schedules.
 - Accounts (administrators only; others return to Calendar) holds Add member and Deactivate member.
 - Calendar is the only two-pane screen (calendar with month navigation, plus the dance card for registering). My Own Dates and wildcard schedules are a single pane that replaces it; choosing an assignment returns to Calendar on that date.

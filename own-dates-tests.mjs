@@ -71,6 +71,15 @@ test("upcoming member assignments span months with role-scoped reads and live up
       assert.equal(added.status, 200);
       assert.deepEqual((await get(alice)).memberAssignments.map(r => r.gameId), [2, 3, 4, 5, 6]);
     });
+    await t.test("every upcoming game is listed for every month so open dates can be found", async () => {
+      for (const id of [alice, bob, empty]) {
+        const october = (await get(id)).upcomingGames, november = (await get(id, "2026-11")).upcomingGames;
+        assert.deepEqual(october.map(g => g.gameId), [2, 3, 4, 5, 6]);
+        assert.deepEqual(november, october);
+      }
+      const first = (await get(empty)).upcomingGames[0];
+      assert.deepEqual(Object.keys(first).sort(), ["acbl_game_type", "date", "eventType", "gameId", "gameName", "time"]);
+    });
     await t.test("anonymous calendar read is denied", async () => {
       assert.equal((await fetch(`${base}/calendar`)).status, 401);
     });
@@ -92,7 +101,7 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
@@ -259,4 +268,28 @@ test("View menu lists schedules and member pages, and other pages navigate by ha
   model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
   assert.equal(model.state.showWildcard, 3);
   assert.match(model.nodes["#calendar-content"].innerHTML, /schedule-pane/);
+});
+
+test("Open Dates lists upcoming games the member has no entry for, and refuses a partial list", () => {
+  const model = browserModel();
+  model.state.calendar.upcomingGames = [
+    { gameId: 1, date: "2026-10-24", time: "11:30", gameName: "Registered today", eventType: "pairs" },
+    { gameId: 6, date: "2026-10-26", time: "11:30", gameName: "Open <one>", eventType: "pairs" },
+    { gameId: 7, date: "2027-01-04", time: "11:30", gameName: "Open team", eventType: "teams", acbl_game_type: "stac" },
+    { gameId: 3, date: "2027-01-02", time: "11:30", gameName: "Standby counts", eventType: "pairs" }
+  ];
+  const html = model.openDatesPanel();
+  assert.match(html, /Open &lt;one&gt;/); assert.match(html, /Open team/); assert.match(html, /Team event · STaC/);
+  assert.doesNotMatch(html, /Registered today|Standby counts/);
+  assert.equal((html.match(/data-action="own-date-jump"/g) || []).length, 2);
+  assert.match(html, /<h3>2026<\/h3>[\s\S]*<h3>2027<\/h3>/);
+  model.state.calendar.upcomingGames = model.state.calendar.upcomingGames.filter(g => g.gameId === 1 || g.gameId === 3);
+  assert.match(model.openDatesPanel(), /registered for every upcoming date/);
+  delete model.state.calendar.upcomingGames;
+  assert.match(model.openDatesPanel(), /unavailable until the updated server/);
+  model.state.calendar.upcomingGames = [{ gameId: 6, date: "2026-10-26", time: "11:30", gameName: "Open", eventType: "pairs" }];
+  const select = { value: "open" };
+  model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
+  assert.equal(model.state.showWildcard, "open");
+  assert.match(model.nodes["#calendar-content"].innerHTML, /Dates to register/);
 });
