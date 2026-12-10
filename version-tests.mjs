@@ -258,3 +258,17 @@ for (const [name, response, expected] of [
 test("a late version response does not alter a page after navigation", async () => {
   assert.deepEqual(await versionPanel({ ok: true, json: async () => ({ version: VERSION }) }, false), ["", "", ""]);
 });
+
+test("index.html asset links carry the frontend stamp without changing it", t => {
+  const root = releaseFixture(t);
+  const links = '<link rel="stylesheet" href="./style.css">\n<script src="./web-app.js" defer></script>\n<script src="./app.js?v=oldstamp0" defer></script>\n';
+  writeFileSync(path.join(root, "public/index.html"), links.replace("oldstamp0", "abcdef012345"));
+  const first = stampRelease(root), tag = first.frontend.split("+")[1];
+  const html = readFileSync(path.join(root, "public/index.html"), "utf8");
+  for (const name of ["style.css", "web-app.js", "app.js"]) assert.ok(html.includes(`./${name}?v=${tag}`), name);
+  assert.deepEqual(stampRelease(root), first, "linking the stamp never changes the stamp");
+  writeFileSync(path.join(root, "public/style.css"), "body{color:red}\n");
+  const next = stampRelease(root);
+  assert.notEqual(next.frontend, first.frontend);
+  assert.ok(readFileSync(path.join(root, "public/index.html"), "utf8").includes(`./style.css?v=${next.frontend.split("+")[1]}`));
+});

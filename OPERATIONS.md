@@ -39,7 +39,7 @@ Then add members through Add member in the browser, or in bulk with the importer
 1. **Back up first** (`backup.mjs run`).
 2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `game-types.mjs`, `app.cjs`, `schema.sql` and `package.json`.
 3. **Check the schema.** There are no migrations: `schema.sql` is the complete database structure and the app refuses to start on a database that lacks any part of it (the message names what is missing). The production database already has everything.
-4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers.
+4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers. `index.html` links `style.css`, `web-app.js` and `app.js` with a `?v=` release stamp, so upload `index.html` with them and browsers fetch the new files by themselves; if a phone still shows the old page, `index.html` itself is cached (clear the site data or re-add the Home Screen app).
 5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
 
 ### Database schema

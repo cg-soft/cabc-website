@@ -63,7 +63,10 @@ test("HTML links Apple and manifest metadata and loads the helper before the app
   assert.match(html, /name="apple-mobile-web-app-title" content="CABC Calendar"/);
   assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\.\/apple-touch-icon.png"/);
   assert.match(html, /rel="manifest" href="\.\/manifest.webmanifest"/);
-  assert.ok(html.indexOf('src="./web-app.js"') < html.indexOf('src="./app.js"'));
+  assert.ok(html.indexOf('src="./web-app.js') < html.indexOf('src="./app.js'));
+  assert.match(html, /href="\.\/style\.css\?v=[0-9a-f]{12}"/);
+  assert.match(html, /src="\.\/web-app\.js\?v=[0-9a-f]{12}"/);
+  assert.match(html, /src="\.\/app\.js\?v=[0-9a-f]{12}"/);
   assert.match(html, /id="network-notice"[^>]*role="status"[^>]*hidden/);
 });
 
