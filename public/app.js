@@ -1,10 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+f5aecfe528c8";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+39e43675ed6d";
+  const FRONTEND_VERSION = "1.0.1+cdb02c007f28";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+2ce92a90a54b";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
-    ["2026-12-09", "Pairs games can now be a club game, championship, appreciation game or STAC, and changed later."],
+    ["2026-12-09", "Dates now have an ACBL game type, such as Club Championship or STaC, which can be changed later."],
     ["2026-11-29", "Added a Profile page with contact details, and a printable roster for all members."],
     ["2026-11-26", "Email notices now use the email address of the member who triggered them as Reply-To."],
     ["2026-11-26", "Remembered sign-in now renews for 30 days on each visit."],
@@ -357,11 +357,12 @@
       if (container.isConnected) container.innerHTML = `<div class="loading-surface"><p role="alert">${esc(error.message)}</p>${button("Try again", "retry", "quiet")}</div>`;
     } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
   }
-  const CATEGORY_LABELS = { "club-game": "Club game", championship: "Club championship", appreciation: "Club appreciation game", stac: "STAC" };
-  // Plain club games stay unlabelled; teams have no category.
-  const categoryName = game => (game.event_type || game.eventType) === "teams" ? "" : (game.category && game.category !== "club-game" ? CATEGORY_LABELS[game.category] || "" : "");
-  const categoryTag = game => categoryName(game) ? `<span class="event-type">${esc(categoryName(game))}</span>` : "";
-  const categorySelect = (selected, label = "Game category") => `<select name="category" aria-label="${label}">${Object.entries(CATEGORY_LABELS).map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${text}</option>`).join("")}</select>`;
+  const GAME_TYPE_LABELS = { "club-game": "Club Game", "club-championship": "Club Championship", "club-appreciation": "Club Appreciation", charity: "Charity", stac: "STaC", "royal-stac": "Royal STaC", "club-membership": "Club Membership Game", "junior-fund": "Junior Fund", "educational-foundation": "Educational Foundation", "grass-roots-fund": "Grass Roots FUNd", "international-fund": "International Fund", "inter-club-championship": "Inter-Club Championship", "unit-championship": "Unit Championship", "acbl-wide": "ACBL-wide Game" };
+  // Plain club games stay unlabelled; every other ACBL game type is named, for pairs and teams alike.
+  const typeName = game => game.acbl_game_type && game.acbl_game_type !== "club-game" ? GAME_TYPE_LABELS[game.acbl_game_type] || "" : "";
+  const eventLine = game => [(game.event_type || game.eventType) === "teams" ? "Team event" : "", typeName(game)].filter(Boolean).join(" · ");
+  const typeTag = game => eventLine(game) ? `<span class="event-type">${esc(eventLine(game))}</span>` : "";
+  const gameTypeSelect = (selected, label = "ACBL game type") => `<select name="gameType" aria-label="${label}">${Object.entries(GAME_TYPE_LABELS).map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${text}</option>`).join("")}</select>`;
   function gameCount(game, pairs) {
     if (game.event_type !== "teams") return `${pairs} ${pairs === 1 ? "pair" : "pairs"}`;
     const count = (state.calendar.teams || []).filter(team => team.game_id === game.id).length;
@@ -389,7 +390,7 @@
       const assignments = showWildcard && game ? showWildcard.schedule.filter(r => r.gameId === game.id).length : 0;
       const label = `<span class="day-number ${date === today ? "today-number" : ""}">${day}</span>`;
       cells.push(game ? `<button class="day playing ${state.selected === date ? "selected" : ""} ${date < today ? "past" : ""}" data-date="${date}" aria-pressed="${state.selected === date}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(date, { weekday: "long", month: "long", day: "numeric" }))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${assignments ? `, ${assignments} ${showWildcard.name}` : ""}${own ? ", registered" : ""}">
-        <span class="day-top">${label}${own ? '<span class="registration-mark" aria-label="Registered">✓</span>' : ""}</span>${game.name ? `<span class="game-name">${esc(game.name)}</span>` : ""}${game.event_type === "teams" ? '<span class="event-type">Team event</span>' : categoryTag(game)}<span class="game-time">${timeLabel(game.time)}</span><span class="game-meta">${gameCount(game, count)}${assignments ? `<span class="wildcard-badge"> · ${assignments} ${esc(showWildcard.name)}</span>` : ""}</span></button>` :
+        <span class="day-top">${label}${own ? '<span class="registration-mark" aria-label="Registered">✓</span>' : ""}</span>${game.name ? `<span class="game-name">${esc(game.name)}</span>` : ""}${typeTag(game)}<span class="game-time">${timeLabel(game.time)}</span><span class="game-meta">${gameCount(game, count)}${assignments ? `<span class="wildcard-badge"> · ${assignments} ${esc(showWildcard.name)}</span>` : ""}</span></button>` :
         `<div class="day">${label}</div>`);
     }
     const agenda = games.map(game => {
@@ -402,7 +403,7 @@
       const assignments = showWildcard ? showWildcard.schedule.filter(r => r.gameId === game.id).length : 0;
       return `<button class="agenda-date ${game.date === state.selected ? "selected" : ""} ${game.date < today ? "past" : ""}" data-date="${game.date}" aria-pressed="${game.date === state.selected}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(game.date, {weekday:"long",month:"long",day:"numeric"}))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${assignments ? `, ${assignments} ${showWildcard.name}` : ""}, ${esc(status)}">
         <span class="agenda-number"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></span>
-        <span class="agenda-copy"><strong>${esc(game.name || dateLabel(game.date,{weekday:"long"}))}</strong>${game.event_type === "teams" ? '<span class="event-type">Team event</span>' : categoryTag(game)}<span>${game.name ? `${dateLabel(game.date,{weekday:"short"})} · ` : ""}${timeLabel(game.time)} <span aria-hidden="true">·</span> ${gameCount(game, count)}${assignments ? ` <span aria-hidden="true">·</span> ${assignments} × ${esc(showWildcard.name)}` : ""}</span><span class="agenda-status">${esc(status)}</span></span>
+        <span class="agenda-copy"><strong>${esc(game.name || dateLabel(game.date,{weekday:"long"}))}</strong>${typeTag(game)}<span>${game.name ? `${dateLabel(game.date,{weekday:"short"})} · ` : ""}${timeLabel(game.time)} <span aria-hidden="true">·</span> ${gameCount(game, count)}${assignments ? ` <span aria-hidden="true">·</span> ${assignments} × ${esc(showWildcard.name)}` : ""}</span><span class="agenda-status">${esc(status)}</span></span>
         <span class="agenda-indicator" aria-hidden="true">${own ? "✓" : "›"}</span></button>`;
     }).join("");
     document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout"><section class="calendar" aria-label="Playing dates calendar">
@@ -444,7 +445,7 @@
     const items = [...grouped.values()];
     const title = { standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name;
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div></div>
-      ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${g.eventType === "teams" ? "<span>Team event</span>" : categoryName(g) ? `<span>${esc(categoryName(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
+      ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
       <p class="small-note">Read-only view. Set Show to All members to return to your dance card.</p>`;
   }
   function ownDatesPanel() {
@@ -460,7 +461,7 @@
       return type ? wildcardStatus[type]
         : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
     };
-    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Your schedule", g => `<span>${g.eventType === "teams" ? `Team event · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(categoryName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`) : '<p class="empty-copy">No assignments for today or later.</p>'}
+    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`) : '<p class="empty-copy">No assignments for today or later.</p>'}
       <p class="small-note">Select an assignment to open its dance card, or set Show to All members.</p>`;
   }
   function danceCard() {
@@ -500,7 +501,7 @@
       <option value="">${own ? "Choose an available member" : acting ? "Looking for a partner" : "I’m looking for a partner"}</option>${available.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}
       </select></label><p class="small-note">Choosing a partner registers both players.${wildcardList().length ? " Hyphenated names such as -Guest- are shared placeholders." : ""}${state.user.role === "admin" && available.some(m => partnerWildcardType(m.id) === "director") ? " Choose -Director- to assign directing duty instead." : ""}</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">${acting ? `Register for ${subject}` : own ? "Register partnership" : "Register"}</button></form>${own ? button(cancelLabel, "cancel", "text-button danger") : ""}`;
     return `<div class="dance-date-header"><div class="selected-date-number" aria-hidden="true"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></div><div><p class="eyebrow">Dance card</p><h2>${esc(game.name || dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" }))}</h2>${game.name ? `<p class="muted game-date-label">${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" })}</p>` : ""}<p class="muted">${timeLabel(game.time)} · Pacific time</p>${state.user.role === "admin" && !closed ? `<div class="game-admin-actions">${button("Edit game", "edit-game", "text-button")}${button("Delete game", "delete-game", "text-button danger")}</div>` : ""}</div></div>
-      ${game.event_type === "teams" ? '<p class="team-intro"><strong>Team event</strong> · Register as a pair, then join another pair to make a team of four.</p>' : categoryName(game) ? `<p class="team-intro"><strong>${esc(categoryName(game))}</strong></p>` : ""}
+      ${game.event_type === "teams" ? '<p class="team-intro"><strong>Team event</strong> · Register as a pair, then join another pair to make a team of four.</p>' : ""}${typeName(game) ? `<p class="team-intro"><strong>${esc(typeName(game))}</strong></p>` : ""}
       <div class="registration-area">${registration}</div>${game.event_type === "teams" ? teamCard(game, own, pairs, name, closed) : `<div class="pair-heading"><h3>Registered pairs</h3><span>${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}</span></div>
       ${pairs.length ? `<ol class="pairs">${pairs.map(e => `<li>${esc(e.name)} + ${esc(name(e.partner_id))}</li>`).join("")}</ol>` : '<p class="empty-copy">No pairs yet. There’s a place for you.</p>'}`}
       ${singles.length ? `<div class="waiting"><h3>Looking for a partner</h3>${singles.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
@@ -567,13 +568,13 @@
     const plan = await api(`/games/${selected.id}/manage`);
     if (sessionIdentity() !== token || state.generation !== generation || state.selected !== selected.date) return;
     const game = plan.game;
-    const summary = `<div class="game-summary"><p><strong>${esc(game.name || "Unnamed game")}</strong></p><p>${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} · ${timeLabel(game.time)} Pacific</p><p>${game.event_type === "teams" ? "Teams" : categoryName(game) || "Pairs"} · ${plan.registrationCount} registered member${plan.registrationCount === 1 ? "" : "s"} · ${plan.teamCount} team${plan.teamCount === 1 ? "" : "s"}</p></div>`;
+    const summary = `<div class="game-summary"><p><strong>${esc(game.name || "Unnamed game")}</strong></p><p>${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} · ${timeLabel(game.time)} Pacific</p><p>${game.event_type === "teams" ? "Teams" : "Pairs"}${typeName(game) ? ` · ${esc(typeName(game))}` : ""} · ${plan.registrationCount} registered member${plan.registrationCount === 1 ? "" : "s"} · ${plan.teamCount} team${plan.teamCount === 1 ? "" : "s"}</p></div>`;
     const attrs = `data-game="${game.id}" data-revision="${esc(plan.revision)}"`;
     if (mode === "delete-game") {
       openDialog("Delete this game?", `${summary}<p>This permanently deletes this game and all its registrations and teams. Member accounts and other games will not change. This cannot be undone.</p><p class="small-note">Previously imported calendar files will not update automatically.</p><form id="delete-game-form" ${attrs}><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Delete game</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
       dialog.querySelector('#delete-game-form [data-action="close-dialog"]').focus();
     } else {
-      openDialog("Edit game", `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label>${game.event_type !== "teams" && state.calendar.categoriesAvailable ? `<label>Game category${categorySelect(game.category || "club-game")}</label>` : ""}<p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but a pairs game's category can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+      openDialog("Edit game", `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label>${state.calendar.gameTypesAvailable ? `<label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label>` : ""}<p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
     }
   }
   async function enter(result) {
@@ -686,7 +687,7 @@
         }
         await loadCalendar(); return;
       }
-      if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type">${state.calendar?.categoriesAvailable ? '<option value="club-game">Club game</option><option value="championship">Club championship</option><option value="appreciation">Club appreciation game</option><option value="stac">STAC</option><option value="teams">Teams (two pairs)</option>' : '<option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option>'}</select></label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; a pairs game's category can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
+      if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label>${state.calendar?.gameTypesAvailable ? `<label>ACBL game type${gameTypeSelect("club-game")}</label>` : ""}<label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
       if (action === "edit-game" || action === "delete-game") {
         control.disabled = true;
         try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
@@ -839,7 +840,7 @@
         await api(`/games/${form.dataset.game}/team`, "DELETE", { teamId: form.dataset.team, ...schedulingFields(form.dataset.game) });
         dialog.close(); await loadCalendar(); toast("Team dissolved. Both pairs remain registered.");
       }
-      if (form.id === "date-form") { if (fields.eventType !== "pairs" && fields.eventType !== "teams") { fields.category = fields.eventType; fields.eventType = "pairs"; } const result = await api("/games", "POST", fields); dialog.close(); state.month = result.date.slice(0, 7); state.selected = result.date; await loadCalendar(); toast("Playing date added."); }
+      if (form.id === "date-form") { const result = await api("/games", "POST", fields); dialog.close(); state.month = result.date.slice(0, 7); state.selected = result.date; await loadCalendar(); toast("Playing date added."); }
       if (form.id === "edit-game-form" || form.id === "delete-game-form") {
         dialog.dataset.gamePending = "true";
         dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = true; });

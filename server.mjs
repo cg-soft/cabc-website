@@ -8,7 +8,7 @@ import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { notificationsAvailable, preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
-import { categoriesAvailable, cleanCategory, categoryLabel, gameTitle, DEFAULT_CATEGORY } from "./categories.mjs";
+import { gameTypesAvailable, cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
 import { profileAvailable, validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
 import { ROOT, openDatabase, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, requireMemberStatus, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
@@ -110,8 +110,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
   }
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
-  // Selects the category column only on databases that have had the game-categories migration.
-  const categorySelect = alias => categoriesAvailable(db) ? `${alias}.category AS category` : `'${DEFAULT_CATEGORY}' AS category`;
+  // Selects the game type column only on databases that have had the game-types migration.
+  const gameTypeSelect = alias => gameTypesAvailable(db) ? `${alias}.acbl_game_type AS acbl_game_type` : `'${DEFAULT_GAME_TYPE}' AS acbl_game_type`;
   function gameName(value = "") {
     if (typeof value !== "string" || value.trim().length > 80)
       throw new HttpError(400, "Game name must be text of at most 80 characters.");
@@ -440,10 +440,10 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         return reply(200, result);
       }
       if (route === "/api/calendar/export.ics" && req.method === "GET") {
-        const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,${categorySelect("g")},g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
+        const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,${gameTypeSelect("g")},g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
           .all(user.id, today());
         if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
-        const content = registeredGamesCalendar(games.map(({ partnerName, category, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, category, event_type }, ""), directing: wildcardType(partnerName) === "director" })));
+        const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, acbl_game_type }, ""), directing: wildcardType(partnerName) === "director" })));
         res.writeHead(200, {
           "Content-Type": "text/calendar; charset=utf-8",
           "Content-Disposition": 'attachment; filename="cabc-my-games.ics"',
@@ -509,13 +509,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         // Placeholder schedules cover every upcoming month, not just the displayed one.
         const wildcards = wildcardRows.map(row => ({
           id: row.id, name: row.name, type: wildcardType(row.name),
-          schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,${categorySelect("g")},e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
+          schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,${gameTypeSelect("g")},e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
             .all(row.id, currentDate, ...wildcardIdList)
         }));
         // Members get only their own assignments. Administrators can switch the
         // existing Acting for selector without another request or identity change.
         const memberAssignments = db.prepare(`SELECT g.id AS gameId,g.date,g.time,
-          g.name AS gameName,g.event_type AS eventType,${categorySelect("g")},e.member_id AS memberId,
+          g.name AS gameName,g.event_type AS eventType,${gameTypeSelect("g")},e.member_id AS memberId,
           e.partner_id AS partnerId,p.name AS partnerName,t.team_id AS teamId
           FROM entries e JOIN games g ON g.id=e.game_id
           LEFT JOIN members p ON p.id=e.partner_id
@@ -533,7 +533,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const registrationRevisions = user.role === "admin"
           ? Object.fromEntries(games.filter(g => g.date >= currentDate).map(g => [g.id, gamePlan(g.id).revision])) : undefined;
         return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, user, today: currentDate, registrationRevisions,
-          notificationsAvailable: notificationsAvailable(db), categoriesAvailable: categoriesAvailable(db) });
+          notificationsAvailable: notificationsAvailable(db), gameTypesAvailable: gameTypesAvailable(db) });
       }
       const teamRoute = /^\/api\/games\/(\d+)\/team$/.exec(route);
       if (teamRoute && ["POST", "DELETE"].includes(req.method)) {
@@ -598,15 +598,14 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
             throw new HttpError(400, "Event type cannot be changed. Create a new game instead.");
           if (db.prepare("SELECT id FROM games WHERE date=? AND id<>?").get(body.date, id))
             throw new HttpError(409, "This playing date already exists.");
-          let category = plan.game.category ?? DEFAULT_CATEGORY;
-          if (body.category !== undefined && body.category !== category) {
-            if (plan.game.event_type === "teams") throw new HttpError(400, "Team events do not have a category.");
-            if (!categoriesAvailable(db)) throw new HttpError(503, "Game categories need the server update. Run node migrate.mjs game-categories with the same DB_PATH.");
-            category = cleanCategory(body.category);
+          let gameType = plan.game.acbl_game_type ?? DEFAULT_GAME_TYPE;
+          if (body.gameType !== undefined && body.gameType !== gameType) {
+            if (!gameTypesAvailable(db)) throw new HttpError(503, "ACBL game types need the server update. Run node migrate.mjs game-types with the same DB_PATH.");
+            gameType = cleanGameType(body.gameType);
           }
           db.prepare("UPDATE games SET name=?,date=?,time=? WHERE id=?").run(name, body.date, body.time, id);
-          if (categoriesAvailable(db)) db.prepare("UPDATE games SET category=? WHERE id=?").run(category, id);
-          return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, category };
+          if (gameTypesAvailable(db)) db.prepare("UPDATE games SET acbl_game_type=? WHERE id=?").run(gameType, id);
+          return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
         });
         return reply(200, result);
       }
@@ -682,11 +681,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const name = gameName(body.name);
         const eventType = body.eventType === undefined ? "pairs" : body.eventType;
         if (!["pairs", "teams"].includes(eventType)) throw new HttpError(400, "Choose Pairs or Teams.");
-        if (eventType === "teams" && body.category !== undefined && body.category !== null && body.category !== "")
-          throw new HttpError(400, "Team events do not have a category.");
-        const category = eventType === "teams" || body.category === undefined || body.category === "" ? DEFAULT_CATEGORY : cleanCategory(body.category);
-        if (category !== DEFAULT_CATEGORY && !categoriesAvailable(db))
-          throw new HttpError(503, "Game categories need the server update. Run node migrate.mjs game-categories with the same DB_PATH.");
+        const gameType = body.gameType === undefined || body.gameType === "" ? DEFAULT_GAME_TYPE : cleanGameType(body.gameType);
+        if (gameType !== DEFAULT_GAME_TYPE && !gameTypesAvailable(db))
+          throw new HttpError(503, "ACBL game types need the server update. Run node migrate.mjs game-types with the same DB_PATH.");
         const date = String(body.date || ""), time = String(body.time || "");
         const parsed = new Date(`${date}T12:00:00Z`);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ||
@@ -696,10 +693,10 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           admin(auth(req));
           if (db.prepare("SELECT id FROM games WHERE date=?").get(date)) throw new HttpError(409, "This playing date already exists.");
           const inserted = db.prepare("INSERT INTO games(date,time,name,event_type) VALUES(?,?,?,?)").run(date, time, name, eventType);
-          if (categoriesAvailable(db)) db.prepare("UPDATE games SET category=? WHERE id=?").run(category, Number(inserted.lastInsertRowid));
+          if (gameTypesAvailable(db)) db.prepare("UPDATE games SET acbl_game_type=? WHERE id=?").run(gameType, Number(inserted.lastInsertRowid));
           return inserted;
         });
-        return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, category });
+        return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, gameType });
       }
       if (route === "/api/members" && req.method === "POST") {
         admin(user);
