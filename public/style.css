@@ -479,10 +479,11 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .schedule-pane .acting-identity + .wildcard-schedule, .schedule-pane .acting-identity { margin-bottom: 14px; }
 
-/* Phones and large phones in landscape: View on its own line, Log out at the right edge. */
+/* Phones and large phones in landscape: View fills the header beside Log out, which stays at the right edge. */
 @media(max-width:640px){
   .site-header:has(.view-picker){position:static}
-  .site-header nav:has(.view-picker){flex-direction:column;align-items:stretch;flex:1;gap:var(--space-3)}
-  .site-header nav:has(.view-picker)>button{align-self:flex-end}
+  .site-header nav:has(.view-picker){flex-direction:row;align-items:flex-end;flex:1;gap:var(--space-2)}
+  .site-header nav:has(.view-picker)>.view-picker{flex:1 1 0;min-width:0}
+  .site-header nav:has(.view-picker)>button{flex:none;align-self:flex-end;white-space:nowrap}
   .view-picker,#acting-controls{width:auto}
 }
