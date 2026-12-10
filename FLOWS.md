@@ -440,5 +440,5 @@
 - Profile shows Contact details, Email notifications and Password for the signed-in member; administrators also get a Profile of picker (active real members only).
 - Contact details are optional: a multi-line address (5 lines, 300 characters) and home, work and cell phones (7 to 15 digits, optional extension). Blank clears a field.
 - Members edit only their own details; the roster shows every active member's details to all members. Administrators editing someone else see a banner, and changes are logged by field name only.
-- Roster (all members): active members alphabetically with email, phones and address; Print. Administrators also get Include inactive members. Placeholders are omitted.
+- Roster (all members): active members alphabetically with email, phones and address; Print. The search box has keyboard focus on opening. Administrators also get Include inactive members. Placeholders are omitted.
 - All features are part of the single schema.sql; there are no per-feature migrations.

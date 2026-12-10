@@ -1,11 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+7948c83eca1d";
+  const FRONTEND_VERSION = "1.0.1+2c5b8db9c1bb";
   const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
-    ["2026-12-10", "The roster page has a search box for names, email, phones and addresses."],
-    ["2026-12-10", "The roster page has a search box for names, email, phones and addresses."],
+    ["2026-12-10", "The roster page has a search box for names, email, phones and addresses, ready to type."],
     ["2026-12-09", "Dates now have an ACBL game type, such as Club Championship or STaC, which can be changed later."],
     ["2026-11-29", "Added a Profile page with contact details, and a printable roster for all members."],
     ["2026-11-26", "Email notices now use the email address of the member who triggered them as Reply-To."],
@@ -1027,6 +1026,7 @@
       `<main class="roster-page"><div class="roster-heading"><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
       <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
+    document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });
     void loadRoster();
   }
   function drawRoster() {
