@@ -508,6 +508,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           .all(currentDate, ...wildcardIdList, ...(user.role === "admin" ? [] : [user.id]));
         // Every upcoming game, so the Open Dates view can list dates a member has not registered for.
         const upcomingGames = db.prepare("SELECT id AS gameId,date,time,name AS gameName,event_type AS eventType,acbl_game_type FROM games WHERE date>=? ORDER BY date,time,id").all(currentDate);
+        // Who has any entry on each upcoming game (no partner details), so Open Dates can suggest partners with matching open dates.
+        const upcomingEntries = db.prepare(`SELECT e.game_id AS gameId,e.member_id AS memberId FROM entries e JOIN games g ON g.id=e.game_id WHERE g.date>=?${notWildcardOwned}`)
+          .all(currentDate, ...wildcardIdList);
         const teamRows = month ? db.prepare("SELECT t.game_id,t.team_id,t.member_id FROM team_members t JOIN games g ON g.id=t.game_id WHERE g.date LIKE ? ORDER BY t.team_id,t.member_id").all(`${month}-%`) : [];
         const groups = new Map();
         for (const row of teamRows) {
@@ -517,7 +520,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         }
         const registrationRevisions = user.role === "admin"
           ? Object.fromEntries(games.filter(g => g.date >= currentDate).map(g => [g.id, gamePlan(g.id).revision])) : undefined;
-        return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, upcomingGames, user, today: currentDate, registrationRevisions });
+        return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, upcomingGames, upcomingEntries, user, today: currentDate, registrationRevisions });
       }
       const teamRoute = /^\/api\/games\/(\d+)\/team$/.exec(route);
       if (teamRoute && ["POST", "DELETE"].includes(req.method)) {

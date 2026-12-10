@@ -80,6 +80,13 @@ test("upcoming member assignments span months with role-scoped reads and live up
       const first = (await get(empty)).upcomingGames[0];
       assert.deepEqual(Object.keys(first).sort(), ["acbl_game_type", "date", "eventType", "gameId", "gameName", "time"]);
     });
+    await t.test("upcoming entries list who is registered, without partner details, for every member", async () => {
+      for (const id of [alice, empty]) {
+        const rows = (await get(id)).upcomingEntries;
+        assert.ok(rows.length > 0);
+        for (const row of rows) assert.deepEqual(Object.keys(row).sort(), ["gameId", "memberId"]);
+      }
+    });
     await t.test("anonymous calendar read is denied", async () => {
       assert.equal((await fetch(`${base}/calendar`)).status, 401);
     });
@@ -323,4 +330,36 @@ test("Game Types lists upcoming games by ACBL type for administrators only", () 
   model.state.user.role = "member";
   model.state.showWildcard = "types"; model.drawCalendar();
   assert.equal(model.state.showWildcard, null);
+});
+
+test("Open Dates offers possible partners with dates in common and filters to them", () => {
+  const model = browserModel();
+  model.state.calendar.members = [{ id: 1, name: "Alice", active: 1 }, { id: 2, name: "Bob", active: 1 }, { id: 13, name: "Cara", active: 1 }, { id: 14, name: "Dan", active: 1 }, { id: 15, name: "Old", active: 0 }];
+  model.state.calendar.memberAssignments = [];
+  model.state.calendar.upcomingGames = [6, 7, 8].map(n => ({ gameId: n, date: `2026-11-0${n - 5}`, time: "11:30", gameName: `G${n}`, eventType: "pairs" }));
+  model.state.calendar.upcomingEntries = [{ gameId: 6, memberId: 2 }, { gameId: 7, memberId: 2 }, { gameId: 6, memberId: 13 }, { gameId: 6, memberId: 14 }, { gameId: 7, memberId: 14 }, { gameId: 8, memberId: 14 }];
+  let html = model.openDatesPanel();
+  assert.match(html, /<option value="">Anyone/); assert.match(html, /Bob \(1 date in common\)/); assert.match(html, /Cara \(2 dates in common\)/);
+  assert.doesNotMatch(html, /Dan|Old/);
+  assert.ok(html.indexOf("Cara") < html.indexOf("Bob"));
+  model.handlers.change({ target: { value: "13", closest: selector => selector.includes("data-open-partner") ? {} : null } });
+  html = model.openDatesPanel();
+  assert.equal((html.match(/data-action="own-date-jump"/g) || []).length, 2);
+  assert.match(html, /<option value="13" selected>/); assert.match(html, /G7/); assert.match(html, /G8/); assert.doesNotMatch(html, /G6/);
+  delete model.state.calendar.upcomingEntries;
+  assert.doesNotMatch(model.openDatesPanel(), /Possible partner/);
+});
+
+test("registration pane pre-selects the partner chosen in Open Dates for that date only", () => {
+  const model = browserModel();
+  const game = model.state.calendar.games[0];
+  model.state.calendar.entries = [];
+  model.state.calendar.members = [{ id: 1, name: "Alice", active: 1 }, { id: 12, name: "Bob", active: 1 }, { id: 13, name: "Cara", active: 1 }];
+  model.state.selected = game.date;
+  assert.doesNotMatch(model.danceCard(), /selected>/);
+  model.state.partnerPrefill = { date: game.date, memberId: 13 };
+  assert.match(model.danceCard(), /<option value="13" selected>Cara<\/option>/);
+  assert.match(model.danceCard(), /<option value="12">Bob<\/option>/);
+  model.state.partnerPrefill = { date: "2030-01-01", memberId: 13 };
+  assert.doesNotMatch(model.danceCard(), /selected>/);
 });

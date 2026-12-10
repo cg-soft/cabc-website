@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+8458f5226d7e";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+4996926d953e";
+  const FRONTEND_VERSION = "1.0.1+db998264f687";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
     ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
     ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
     ["2026-12-10", "Replaced Home with the View menu, which also has an Accounts page for administrators."],
@@ -39,7 +40,7 @@
     ["2026-10-20", "Introduced the member calendar and dance cards."]
   ];
   const app = document.querySelector("#app"), dialog = document.querySelector("#dialog");
-  const state = { token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, showWildcard: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
+  const state = { token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, showWildcard: null, partnerPrefill: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
   let authRevision = 0, initialRestoreStarted = false;
   const documentUrls = new Set();
   let activeDocumentViewer = null, documentViewOpen = false, documentOpenRevision = 0;
@@ -54,7 +55,7 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null;
+    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null; state.partnerPrefill = null; state.openPartnerId = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
@@ -492,9 +493,23 @@
     if (!Array.isArray(state.calendar.upcomingGames) || !Array.isArray(state.calendar.memberAssignments))
       return `${heading}<p class="empty-copy" role="status">The list of open dates is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const taken = new Set(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => row.gameId));
-    const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && !taken.has(game.gameId));
-    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
-      <p class="small-note">Select a date to open its dance card on the calendar and register. Dates you marked Unavailable or Standby count as registered.</p>`;
+    let items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && !taken.has(game.gameId));
+    // Possible partners: active members who are also free on some of these dates.
+    let picker = "", note = "Select a date to open its dance card on the calendar and register. Dates you marked Unavailable or Standby count as registered.";
+    if (Array.isArray(state.calendar.upcomingEntries)) {
+      const busy = new Map();
+      for (const row of state.calendar.upcomingEntries) { if (!busy.has(row.memberId)) busy.set(row.memberId, new Set()); busy.get(row.memberId).add(row.gameId); }
+      const shared = other => items.filter(game => !busy.get(other.id)?.has(game.gameId));
+      const options = state.calendar.members.filter(m => m.active !== 0 && m.id !== member.id && !wildcardById(m.id))
+        .map(m => ({ member: m, count: shared(m).length })).filter(o => o.count > 0)
+        .sort((a, b) => b.count - a.count || a.member.name.localeCompare(b.member.name));
+      if (!options.some(o => o.member.id === state.openPartnerId)) state.openPartnerId = null;
+      picker = `<label class="acting-identity"><span>Possible partner</span><select data-open-partner aria-label="Possible partner"><option value="">Anyone</option>${options.map(o => `<option value="${o.member.id}"${o.member.id === state.openPartnerId ? " selected" : ""}>${esc(o.member.name)} (${o.count} ${o.count === 1 ? "date" : "dates"} in common)</option>`).join("")}</select></label>`;
+      const partner = options.find(o => o.member.id === state.openPartnerId);
+      if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
+    }
+    return `${heading}${picker}${items.length ? scheduleTables(items, "own-date-jump", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+      <p class="small-note">${note}</p>`;
   }
   // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
   function gameTypesPanel() {
@@ -560,7 +575,7 @@
           ? `<div class="your-registration"><p class="eyebrow">${acting ? `${subject}’s status` : "Your status"}</p><strong>${esc(name(own.partner_id))}</strong><p>${acting ? subject + " is" : "You’re"} ${type === "director" ? "directing this game." : type === "standby" ? "on standby for this game and can substitute at the last moment." : "marked unavailable for this game and cannot be chosen as a partner."}</p>${cancel}</div>`
           : `<div class="your-registration"><p class="eyebrow">${acting ? `${subject}’s partnership` : "Your partnership"}</p><strong>${esc(name(own.partner_id))}</strong><p>Both players are registered.</p>${cancel}</div>`;
     } else registration = `<form id="register-form" data-game="${game.id}"><label>${acting ? `${subject}: ${own ? "add a partner" : "join this game"}` : own ? "You’re registered. Add a partner?" : "Join this game"}<select name="partner" aria-label="Choose a partner">
-      <option value="">${own ? "Choose an available member" : acting ? "Looking for a partner" : "I’m looking for a partner"}</option>${available.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}
+      <option value="">${own ? "Choose an available member" : acting ? "Looking for a partner" : "I’m looking for a partner"}</option>${available.map(m => `<option value="${m.id}"${state.partnerPrefill?.date === game.date && state.partnerPrefill.memberId === m.id ? " selected" : ""}>${esc(m.name)}</option>`).join("")}
       </select></label><p class="small-note">Choosing a partner registers both players.${wildcardList().length ? " Hyphenated names such as -Guest- are shared placeholders." : ""}${state.user.role === "admin" && available.some(m => partnerWildcardType(m.id) === "director") ? " Choose -Director- to assign directing duty instead." : ""}</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">${acting ? `Register for ${subject}` : own ? "Register partnership" : "Register"}</button></form>${own ? button(cancelLabel, "cancel", "text-button danger") : ""}`;
     return `<div class="dance-date-header"><div class="selected-date-number" aria-hidden="true"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></div><div><p class="eyebrow">Dance card</p><h2>${esc(game.name || dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" }))}</h2>${game.name ? `<p class="muted game-date-label">${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" })}</p>` : ""}<p class="muted">${timeLabel(game.time)} · Pacific time</p>${state.user.role === "admin" && !closed ? `<div class="game-admin-actions">${button("Edit game", "edit-game", "text-button")}${button("Delete game", "delete-game", "text-button danger")}</div>` : ""}</div></div>
       ${game.event_type === "teams" ? '<p class="team-intro"><strong>Team event</strong> · Register as a pair, then join another pair to make a team of four.</p>' : ""}${typeName(game) ? `<p class="team-intro"><strong>${esc(typeName(game))}</strong></p>` : ""}
@@ -654,6 +669,11 @@
       drawCalendar(); return;
     }
     if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
+    if (event.target.closest("select[data-open-partner]")) {
+      state.openPartnerId = event.target.value ? Number(event.target.value) : null;
+      if (state.showWildcard === "open") drawCalendar();
+      return;
+    }
     if (event.target.closest("select[data-game-type-filter]")) {
       state.gameTypeFilter = event.target.value;
       if (state.showWildcard === "types") drawCalendar();
@@ -673,7 +693,7 @@
     const date = event.target.closest("[data-date]");
     if (date) {
       if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
-      state.selected = date.dataset.date; drawCalendar();
+      state.selected = date.dataset.date; state.partnerPrefill = null; drawCalendar();
       if (matchMedia("(max-width: 800px)").matches) {
         const panel = app.querySelector(".dance-card");
         panel.focus({ preventScroll: true });
@@ -766,8 +786,10 @@
         state.generation++; drawCalendar(); return;
       }
       if (action === "wildcard-jump" || action === "own-date-jump") {
-        state.showWildcard = null;
         const jump = control.dataset.jump;
+        // From Open Dates with a possible partner chosen, the registration pane opens with that partner selected.
+        state.partnerPrefill = state.showWildcard === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+        state.showWildcard = null;
         state.month = jump.slice(0, 7); state.selected = jump;
         await loadCalendar();
         if (matchMedia("(max-width: 800px)").matches) {
