@@ -66,13 +66,11 @@ test("any invalid row rejects the whole file without echoing values", t => {
   assert.equal(readContact(db, ids["Jamie Wu"]).cellPhone, "");
 });
 
-test("header, permission and migration checks", t => {
+test("header and permission checks", t => {
   const { db, database, csv } = fixture(t);
   assert.throws(() => parseContacts("name,email\nA,a@example.test\n"), /email column plus/);
   assert.throws(() => parseContacts("email\na@example.test\n"), /email column plus/);
   assert.throws(() => importContacts({ csvPath: csv("email,cell-phone\njamie@example.test,(415) 555-0100\n", 0o644), database }), /permissions to 600/);
-  db.exec("DROP TABLE profile_audit");
-  assert.throws(() => importContacts({ csvPath: csv("email,cell-phone\njamie@example.test,(415) 555-0100\n"), database }), /migrate\.mjs profile/);
 });
 
 test("command line prints a summary and --help", t => {

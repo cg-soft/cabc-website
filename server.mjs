@@ -7,10 +7,10 @@ import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
-import { notificationsAvailable, preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
-import { gameTypesAvailable, cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
-import { profileAvailable, validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
-import { ROOT, openDatabase, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, requireMemberStatus, wildcardType, WILDCARD_TYPES } from "./db.mjs";
+import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
+import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
+import { validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
+import { ROOT, openDatabase, verifySchema, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
 const HELP_ASSETS = new Set(Array.from({ length: 6 }, (_, i) => `/help/step-${i + 1}.png`));
 const SERVER_STARTED_AT = new Date().toISOString();
@@ -38,11 +38,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
   if (typeof publicDir !== "string" || !path.isAbsolute(publicDir))
     throw new Error("PUBLIC_DIR must be an absolute path to the public files, for example /home/ACCOUNT/public_html. Shell shortcuts such as ~ are not expanded.");
   const publicRoot = path.resolve(publicDir);
-  if (!db.prepare("PRAGMA table_info(games)").all().some(column => column.name === "event_type") ||
-      !db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='team_members'").get() ||
-      db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ('dissolve_team_before_entry_delete','dissolve_team_before_partner_change')").get().n !== 2)
-    throw new Error("Team-events migration required. Run node migrate.mjs team-events with the same DB_PATH. Startup never migrates databases.");
-  requireMemberStatus(db);
+  verifySchema(db);
   if (preview && db.prepare("SELECT value FROM metadata WHERE key='preview'").get()?.value !== "1")
     throw new Error("Preview access is restricted to an explicitly seeded preview database.");
   const today = () => preview && previewToday ? previewToday : clubToday();
@@ -110,8 +106,6 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
   }
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
-  // Selects the game type column only on databases that have had the game-types migration.
-  const gameTypeSelect = alias => gameTypesAvailable(db) ? `${alias}.acbl_game_type AS acbl_game_type` : `'${DEFAULT_GAME_TYPE}' AS acbl_game_type`;
   function gameName(value = "") {
     if (typeof value !== "string" || value.trim().length > 80)
       throw new HttpError(400, "Game name must be text of at most 80 characters.");
@@ -158,8 +152,6 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     const target = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(body.memberId);
     if (!target || target.active !== 1 || wildcardType(target.name))
       throw new HttpError(409, "That member is no longer available to act for. Return to Myself or choose another active member.");
-    if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='registration_audit'").get())
-      throw new HttpError(503, "Administrator scheduling requires the registration-audit migration. Run node migrate.mjs registration-audit with the same DB_PATH.");
     if (body.confirm !== true) throw new HttpError(400, "Confirm the scheduling action for the selected member.");
     const plan = gamePlan(gameId);
     if (body.revision !== plan.revision)
@@ -297,9 +289,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           const old = cookieToken(req);
           if (old) db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(old));
           const created = session(current, remembered);
-          // Optional feature: sign-in keeps working on databases not yet migrated.
-          if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='login_history'").get())
-            db.prepare("INSERT INTO login_history(created_at,member_id,member_name,member_email,remembered) VALUES(?,?,?,?,?)")
+          db.prepare("INSERT INTO login_history(created_at,member_id,member_name,member_email,remembered) VALUES(?,?,?,?,?)")
               .run(new Date().toISOString(), current.id, current.name, current.email, remembered ? 1 : 0);
           return created;
         });
@@ -317,7 +307,6 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       }
       if (route === "/api/email/opt-out" && req.method === "POST") {
         limit(req);
-        if (!notificationsAvailable(db)) throw new HttpError(503, "Email preferences are not installed yet.");
         if (!/^[a-f0-9]{64}$/.test(body.token || "")) throw new HttpError(400, "This email link is invalid.");
         transaction(db, () => {
           const pref = db.prepare("SELECT member_id FROM notification_preferences WHERE token=?").get(body.token);
@@ -331,13 +320,11 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         return reply(200, { member: user, remembered: cookieAuth(req),
           ...(cookieAuth(req) ? { csrfToken: csrfToken(requestToken(req)) } : {}) });
       if (route === "/api/email/preferences" && ["GET", "PATCH"].includes(req.method)) {
-        if (!notificationsAvailable(db)) throw new HttpError(503, "Email preferences require the notifications migration and a server restart.");
         const enabled = transaction(db, () => {
           const actor = auth(req);
           const target = profileTarget(actor, body.memberId);
           if (req.method === "PATCH") {
             if (typeof body.enabled !== "boolean") throw new HttpError(400, "Choose whether to receive email notifications.");
-            if (target.delegated && !profileAvailable(db)) throw new HttpError(503, "Changing another member's profile requires the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
             setPreference(db, target.id, body.enabled);
             if (target.delegated) auditProfile(db, actor, target, "email-preferences", body.enabled ? "on" : "off");
           }
@@ -351,21 +338,17 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const result = transaction(db, () => {
           const actor = auth(req);
           const target = profileTarget(actor, requested);
-          const contactAvailable = profileAvailable(db);
           if (req.method === "PATCH") {
-            if (!contactAvailable) throw new HttpError(503, "Contact details require the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
             const changed = saveContact(db, target.id, validateContact(body));
             if (target.delegated && changed.length) auditProfile(db, actor, target, "contact-details", changed.join(", "));
           }
           return { member: { id: target.id, name: target.name, email: target.email }, delegated: target.delegated,
-            contactAvailable, contact: contactAvailable ? readContact(db, target.id) : null,
-            emailAvailable: notificationsAvailable(db), emailEnabled: notificationsAvailable(db) ? !!preference(db, target.id).enabled : null };
+            contact: readContact(db, target.id), emailEnabled: !!preference(db, target.id).enabled };
         });
         return reply(200, result);
       }
       if (route === "/api/roster" && req.method === "GET") {
         // Any signed-in member may read the active roster; inactive members are administrator-only.
-        if (!profileAvailable(db)) throw new HttpError(503, "The roster requires the profile migration. Run node migrate.mjs profile with the same DB_PATH.");
         return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
       }
       if (route === "/api/members/manage" && req.method === "GET") {
@@ -405,7 +388,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
             throw new HttpError(409, "This member changed. Close the form and select the member again.");
           db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
           db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
-          if (profileAvailable(db)) auditProfile(db, actor, { id, name: current.name }, "password-reset");
+          auditProfile(db, actor, { id, name: current.name }, "password-reset");
         });
         passwordAttempts.delete(user.id);
         return reply(200, { ok: true });
@@ -440,7 +423,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         return reply(200, result);
       }
       if (route === "/api/calendar/export.ics" && req.method === "GET") {
-        const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,${gameTypeSelect("g")},g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
+        const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
           .all(user.id, today());
         if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
         const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, acbl_game_type }, ""), directing: wildcardType(partnerName) === "director" })));
@@ -509,13 +492,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         // Placeholder schedules cover every upcoming month, not just the displayed one.
         const wildcards = wildcardRows.map(row => ({
           id: row.id, name: row.name, type: wildcardType(row.name),
-          schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,${gameTypeSelect("g")},e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
+          schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
             .all(row.id, currentDate, ...wildcardIdList)
         }));
         // Members get only their own assignments. Administrators can switch the
         // existing Acting for selector without another request or identity change.
         const memberAssignments = db.prepare(`SELECT g.id AS gameId,g.date,g.time,
-          g.name AS gameName,g.event_type AS eventType,${gameTypeSelect("g")},e.member_id AS memberId,
+          g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,
           e.partner_id AS partnerId,p.name AS partnerName,t.team_id AS teamId
           FROM entries e JOIN games g ON g.id=e.game_id
           LEFT JOIN members p ON p.id=e.partner_id
@@ -532,8 +515,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         }
         const registrationRevisions = user.role === "admin"
           ? Object.fromEntries(games.filter(g => g.date >= currentDate).map(g => [g.id, gamePlan(g.id).revision])) : undefined;
-        return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, user, today: currentDate, registrationRevisions,
-          notificationsAvailable: notificationsAvailable(db), gameTypesAvailable: gameTypesAvailable(db) });
+        return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, user, today: currentDate, registrationRevisions });
       }
       const teamRoute = /^\/api\/games\/(\d+)\/team$/.exec(route);
       if (teamRoute && ["POST", "DELETE"].includes(req.method)) {
@@ -598,13 +580,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
             throw new HttpError(400, "Event type cannot be changed. Create a new game instead.");
           if (db.prepare("SELECT id FROM games WHERE date=? AND id<>?").get(body.date, id))
             throw new HttpError(409, "This playing date already exists.");
-          let gameType = plan.game.acbl_game_type ?? DEFAULT_GAME_TYPE;
-          if (body.gameType !== undefined && body.gameType !== gameType) {
-            if (!gameTypesAvailable(db)) throw new HttpError(503, "ACBL game types need the server update. Run node migrate.mjs game-types with the same DB_PATH.");
-            gameType = cleanGameType(body.gameType);
-          }
-          db.prepare("UPDATE games SET name=?,date=?,time=? WHERE id=?").run(name, body.date, body.time, id);
-          if (gameTypesAvailable(db)) db.prepare("UPDATE games SET acbl_game_type=? WHERE id=?").run(gameType, id);
+          let gameType = plan.game.acbl_game_type;
+          if (body.gameType !== undefined && body.gameType !== gameType) gameType = cleanGameType(body.gameType);
+          db.prepare("UPDATE games SET name=?,date=?,time=?,acbl_game_type=? WHERE id=?").run(name, body.date, body.time, gameType, id);
           return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
         });
         return reply(200, result);
@@ -682,8 +660,6 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const eventType = body.eventType === undefined ? "pairs" : body.eventType;
         if (!["pairs", "teams"].includes(eventType)) throw new HttpError(400, "Choose Pairs or Teams.");
         const gameType = body.gameType === undefined || body.gameType === "" ? DEFAULT_GAME_TYPE : cleanGameType(body.gameType);
-        if (gameType !== DEFAULT_GAME_TYPE && !gameTypesAvailable(db))
-          throw new HttpError(503, "ACBL game types need the server update. Run node migrate.mjs game-types with the same DB_PATH.");
         const date = String(body.date || ""), time = String(body.time || "");
         const parsed = new Date(`${date}T12:00:00Z`);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ||
@@ -692,9 +668,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const result = transaction(db, () => {
           admin(auth(req));
           if (db.prepare("SELECT id FROM games WHERE date=?").get(date)) throw new HttpError(409, "This playing date already exists.");
-          const inserted = db.prepare("INSERT INTO games(date,time,name,event_type) VALUES(?,?,?,?)").run(date, time, name, eventType);
-          if (gameTypesAvailable(db)) db.prepare("UPDATE games SET acbl_game_type=? WHERE id=?").run(gameType, Number(inserted.lastInsertRowid));
-          return inserted;
+          return db.prepare("INSERT INTO games(date,time,name,event_type,acbl_game_type) VALUES(?,?,?,?,?)").run(date, time, name, eventType, gameType);
         });
         return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, gameType });
       }

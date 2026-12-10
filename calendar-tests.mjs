@@ -6,7 +6,6 @@ import { once } from "node:events";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { openDatabase, addMember, ROOT } from "./db.mjs";
-import { migrateGameNames } from "./migrate.mjs";
 import { createApp } from "./server.mjs";
 
 test("Show selector and month buttons share height without form-label spacing", () => {
@@ -23,47 +22,6 @@ test("Show selector and month buttons share height without form-label spacing", 
     assert.match(rule(selector), /(?:^|;)height:44px(?:;|$)/);
     assert.match(rule(selector), /(?:^|;)min-height:44px(?:;|$)/);
   }
-});
-
-test("explicit game-name migration", async t => {
-  const directory = mkdtempSync(path.join(tmpdir(), "cabc-migration-"));
-  const file = path.join(directory, "legacy.sqlite");
-  let db;
-  try {
-    await t.test("missing databases are never created", () => {
-      assert.throws(() => migrateGameNames(file), /not found/);
-      assert.equal(existsSync(file), false);
-    });
-    db = new DatabaseSync(file);
-    const legacy = readFileSync(path.join(ROOT, "schema.sql"), "utf8").replace(",\n  name TEXT NOT NULL DEFAULT ''", "");
-    db.exec(legacy);
-    db.exec("INSERT INTO members VALUES(1,'Legacy Admin','legacy@example.test','unchanged-hash','admin'); INSERT INTO members VALUES(2,'Partner','partner@example.test','unchanged-hash','member'); INSERT INTO games VALUES(1,'2098-12-01','11:30'); INSERT INTO entries VALUES(1,1,2); INSERT INTO entries VALUES(1,2,1); INSERT INTO sessions VALUES('unchanged-token-hash',1,9999999999999);");
-    const before = Object.fromEntries(["members", "games", "entries", "sessions"].map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
-    db.close(); db = undefined;
-    await t.test("startup fails clearly until migration is explicitly applied", () => {
-      assert.throws(() => openDatabase(file), /node migrate.mjs game-names/);
-    });
-    await t.test("migration only adds the optional column and preserves existing records", () => {
-      const result = migrateGameNames(file);
-      assert.equal(result.applied, true);
-      assert.deepEqual(result.before, result.after);
-      db = openDatabase(file);
-      for (const table of ["members", "entries", "sessions"])
-        assert.deepEqual(db.prepare(`SELECT * FROM ${table}`).all(), before[table]);
-      assert.deepEqual(db.prepare("SELECT id,date,time FROM games").all(), before.games);
-      assert.equal(db.prepare("SELECT name FROM games").get().name, "");
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
-      db.prepare("UPDATE games SET name='Preserved name' WHERE id=1").run();
-      db.close(); db = undefined;
-    });
-    await t.test("repeating migration is safe and leaves names intact", () => {
-      assert.equal(migrateGameNames(file).applied, false);
-      db = openDatabase(file);
-      assert.equal(db.prepare("SELECT name FROM games").get().name, "Preserved name");
-      assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key='migration:001-game-names'").get().n, 1);
-      db.close(); db = undefined;
-    });
-  } finally { db?.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("named games and upcoming-month selection", async t => {

@@ -2,7 +2,7 @@
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { openDatabase, transaction } from "./db.mjs";
-import { notificationsAvailable, mailConfiguration, processQueue } from "./notifications.mjs";
+import { mailConfiguration, processQueue } from "./notifications.mjs";
 
 export async function runWorker({ env = process.env, createTransport } = {}) {
   const configuration = mailConfiguration(env);
@@ -27,7 +27,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     else if (command === "status" || command === "retry" || command === "review") {
       const db = openDatabase();
       try {
-        if (!notificationsAvailable(db)) throw new Error("Run node migrate.mjs notifications first.");
         if (command === "retry") {
           const id = process.argv[3];
           if (!/^[a-f0-9]{32}$/.test(id || "") || process.argv[4] !== "--confirm-may-duplicate")
@@ -38,5 +37,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         else console.log(db.prepare("SELECT state,count(*) AS count FROM notification_outbox GROUP BY state").all());
       } finally { db.close(); }
     } else throw new Error("Usage: node mail-worker.mjs status | review | run | retry ID --confirm-may-duplicate");
-  } catch { console.error("Mail worker could not complete. Check private SMTP settings, DB_PATH, migration and preview/enable flags. No credentials are logged."); process.exitCode = 1; }
+  } catch { console.error("Mail worker could not complete. Check private SMTP settings, DB_PATH and preview/enable flags. No credentials are logged."); process.exitCode = 1; }
 }

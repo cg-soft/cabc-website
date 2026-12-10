@@ -7,18 +7,16 @@ import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { openDatabase, addMember } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateGameTypes } from "./migrate.mjs";
-import { GAME_TYPES, gameTypesAvailable, gameTypeLabel, gameTitle } from "./game-types.mjs";
+import { GAME_TYPES, gameTypeLabel, gameTitle } from "./game-types.mjs";
 import { renderMail } from "./notifications.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { upcomingPairs, describePairs } from "./pair-report.mjs";
 
 const password = "GameType-fixture-password-2026";
-async function fixture(t, { migrated = true } = {}) {
+async function fixture(t) {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-game-types-"));
   const filename = path.join(directory, "club.sqlite");
   const db = openDatabase(filename, true);
-  if (!migrated) db.exec("ALTER TABLE games DROP COLUMN acbl_game_type");
   addMember(db, { name: "Alex Chen", email: "alex@example.test", password }, "admin");
   addMember(db, { name: "Jamie Wu", email: "jamie@example.test", password }, "member");
   const server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -75,45 +73,12 @@ test("the game type can be changed after creation for pairs and teams, but Pairs
   assert.equal((await edit(id, {})).body.gameType, "club-championship");
   assert.equal((await edit(id, { eventType: "teams" })).status, 400);
   const calendar = await f.request("/calendar?month=2098-01", { token: f.tokens.jamie });
-  assert.equal(calendar.body.gameTypesAvailable, true);
   assert.equal(calendar.body.games.find(g => g.id === id).acbl_game_type, "club-championship");
   const teams = await f.request("/games", { method: "POST", token: f.tokens.admin, body: { date: "2098-01-12", time: "11:30", eventType: "teams" } });
   const plan = await f.request(`/games/${teams.body.id}/manage`, { token: f.tokens.admin });
   const result = await f.request(`/games/${teams.body.id}/manage`, { method: "PATCH", token: f.tokens.admin,
     body: { name: "", date: "2098-01-12", time: "11:30", revision: plan.body.revision, gameType: "charity" } });
   assert.deepEqual([result.status, result.body.gameType, result.body.eventType], [200, "charity", "teams"]);
-});
-
-test("before the migration everything works as a plain Club Game and types answer 503", async t => {
-  const f = await fixture(t, { migrated: false });
-  assert.equal(gameTypesAvailable(f.db), false);
-  const made = await f.request("/games", { method: "POST", token: f.tokens.admin, body: { date: "2098-01-05", time: "11:30" } });
-  assert.equal(made.status, 201);
-  assert.equal((await f.request("/games", { method: "POST", token: f.tokens.admin, body: { date: "2098-01-12", time: "11:30", gameType: "stac" } })).status, 503);
-  const plan = await f.request(`/games/${made.body.id}/manage`, { token: f.tokens.admin });
-  const body = { name: "", date: "2098-01-05", time: "11:30", revision: plan.body.revision };
-  assert.equal((await f.request(`/games/${made.body.id}/manage`, { method: "PATCH", token: f.tokens.admin, body: { ...body, gameType: "stac" } })).status, 503);
-  assert.equal((await f.request(`/games/${made.body.id}/manage`, { method: "PATCH", token: f.tokens.admin, body })).status, 200);
-  assert.equal((await f.request("/calendar?month=2098-01", { token: f.tokens.jamie })).body.gameTypesAvailable, false);
-});
-
-test("the migration adds the column once, keeps existing dates as Club Game and is repeatable", t => {
-  const directory = mkdtempSync(path.join(tmpdir(), "cabc-game-type-migrate-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const filename = path.join(directory, "club.sqlite");
-  const db = openDatabase(filename, true);
-  db.exec("ALTER TABLE games DROP COLUMN acbl_game_type");
-  db.prepare("INSERT INTO games(date,time,name,event_type) VALUES('2098-01-05','11:30','Old','pairs')").run();
-  db.close();
-  const first = migrateGameTypes(filename);
-  assert.equal(first.applied, true);
-  assert.deepEqual(first.before, first.after);
-  assert.equal(migrateGameTypes(filename).applied, false);
-  const check = new DatabaseSync(filename);
-  assert.equal(check.prepare("SELECT acbl_game_type FROM games").get().acbl_game_type, "club-game");
-  assert.ok(check.prepare("SELECT value FROM metadata WHERE key='migration:009-game-types'").get());
-  assert.throws(() => check.prepare("UPDATE games SET acbl_game_type='nope'").run());
-  check.close();
 });
 
 test("labels, emails, calendar files and the pair report name non-default types", async t => {

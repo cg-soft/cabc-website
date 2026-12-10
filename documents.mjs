@@ -6,9 +6,6 @@ const columns = "id,title,description,filename,visibility,size,revision,created_
 const administrator = user => {
   if (user.role !== "admin") throw new HttpError(403, "Administrator access required.");
 };
-export function documentsAvailable(db) {
-  return !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='documents'").get();
-}
 async function readBody(req, max) {
   if (req.headers["content-length"] && (!/^\d+$/.test(req.headers["content-length"]) ||
       Number(req.headers["content-length"]) > max)) {
@@ -61,7 +58,6 @@ function pdf(bytes, filename) {
 export function createDocumentHandler({ db, authenticate }) {
   let uploads = 0;
   return async function handle(req, res, url, user, reply) {
-    if (!documentsAvailable(db)) throw new HttpError(503, "Documents are not installed yet. Run the documents migration and reload.");
     const match = /^\/api\/documents\/(\d+)(\/file)?$/.exec(url.pathname);
     const id = match ? Number(match[1]) : null;
     if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new HttpError(404, "Document not found.");

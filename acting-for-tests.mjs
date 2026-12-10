@@ -7,7 +7,6 @@ import path from "node:path";
 import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateRegistrationAudit } from "./migrate.mjs";
 
 function browserModel() {
   const handlers = {};
@@ -324,46 +323,6 @@ test("administrator scheduling on behalf of a member", async t => {
       assert.equal((await req(`/api/games/${id}/entry`, "POST", { ...await fields(id), partnerId: null }, secondToken)).status, 403);
       assert.equal(snapshot(), before);
     });
-    await t.test("repeatable additive migration preserves all records, audit history and baseline version", () => {
-      const before = snapshot(), first = migrateRegistrationAudit(filename), second = migrateRegistrationAudit(filename);
-      assert.equal(first.applied, false); assert.equal(second.applied, false);
-      assert.deepEqual(first.before, first.after); assert.equal(snapshot(), before);
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
-      assert.throws(() => migrateRegistrationAudit(path.join(directory, "missing.sqlite")), /not found/);
-      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    });
-  } finally {
-    if (server) { server.close(); await once(server, "close"); }
-    db?.close(); rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test("legacy installation requires explicit audit migration, not startup writes", async () => {
-  const directory = mkdtempSync(path.join(tmpdir(), "cabc-acting-migration-"));
-  let db, server;
-  try {
-    const filename = path.join(directory, "legacy.sqlite");
-    db = openDatabase(filename, true);
-    // Empty synthetic fixture models the preceding release, never a real database.
-    db.exec("DROP TABLE registration_audit");
-    const password = "Fictional-migration-test-12345";
-    const actor = addMember(db, { name: "QA Admin", email: "admin@example.test", password }, "admin");
-    const target = addMember(db, { name: "QA Member", email: "member@example.test", password });
-    db.prepare("INSERT INTO games(date,time) VALUES('2099-01-01','11:30')").run();
-    server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const token = (await (await fetch(base + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "admin@example.test", password }) })).json()).token;
-    const response = await fetch(base + "/api/games/1/entry", { method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ memberId: target, partnerId: null, confirm: true }) });
-    assert.equal(response.status, 503);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM entries").get().n, 0);
-    assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name='registration_audit'").get(), undefined);
-    const result = migrateRegistrationAudit(filename);
-    assert.equal(result.applied, true); assert.deepEqual(result.before, result.after);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM registration_audit").get().n, 0);
-    assert.equal(db.prepare("SELECT role FROM members WHERE id=?").get(actor).role, "admin");
   } finally {
     if (server) { server.close(); await once(server, "close"); }
     db?.close(); rmSync(directory, { recursive: true, force: true });

@@ -10,7 +10,6 @@ import vm from "node:vm";
 import nodemailer from "nodemailer";
 import { openDatabase, addMember, privateFile } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateNotifications } from "./migrate.mjs";
 import { preference, setPreference, queueChanges, entrySnapshot, processQueue, mailConfiguration, renderMail } from "./notifications.mjs";
 import { runWorker } from "./mail-worker.mjs";
 
@@ -75,17 +74,6 @@ function queueOne(f, options = {}) {
   f.db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(?,?,NULL) ON CONFLICT DO NOTHING").run(f.game.id, f.ids["Member One"]);
   queueChanges(f.db, { game: f.game, before: [], after: [{ member_id: f.ids["Member One"], partner_id: null }], actor: f.actor, ...options });
 }
-
-test("email migration is explicit, additive, repeatable and preserves all original rows", t => {
-  const f = fixture(t);
-  // Disposable baseline fixture only; never drop tables in an installed database.
-  f.db.exec("DROP TABLE notification_outbox; DROP TABLE notification_preferences;");
-  const first = migrateNotifications(f.filename);
-  assert.equal(first.applied, true); assert.deepEqual(first.before, first.after);
-  assert.equal(migrateNotifications(f.filename).applied, false);
-  assert.equal(f.db.prepare("PRAGMA user_version").get().user_version, 1);
-  assert.throws(() => migrateNotifications(path.join(f.directory, "missing.sqlite")), /not found/);
-});
 test("own registration/cancellation notifies the affected partner but never the actor", async t => {
   const f = await apiFixture(t);
   let r = await f.request("/games/1/entry", { method: "POST", token: f.one, body: { partnerId: f.ids["Member Two"] } });
@@ -242,15 +230,7 @@ test("worker skips pending self-notices from older code before contacting SMTP",
   const row = f.db.prepare("SELECT state,last_error FROM notification_outbox").get();
   assert.equal(row.state, "skipped");
   assert.match(row.last_error, /self-notification suppressed/);
-});
-test("old-schema applications still register, expose no preference capability and require explicit migration", async t => {
-  const f = await apiFixture(t);
-  f.db.exec("DROP TABLE notification_outbox; DROP TABLE notification_preferences;");
-  assert.equal((await f.request("/calendar", { token: f.one })).body.notificationsAvailable, false);
-  assert.equal((await f.request("/games/1/entry", { method: "POST", token: f.one, body: { partnerId: null } })).status, 200);
-  assert.equal((await f.request("/email/preferences", { token: f.one })).status, 503);
-});
-test("SMTP configuration is explicit, fixed sender/host, implicit TLS and disabled by default", () => {
+});test("SMTP configuration is explicit, fixed sender/host, implicit TLS and disabled by default", () => {
   const env = { EMAIL_ENABLED: "1", DB_PATH: "/private/club.sqlite", SMTP_PASSWORD: "Fictional-test-password" };
   assert.throws(() => mailConfiguration({}), /disabled/);
   assert.throws(() => mailConfiguration({ ...env, DB_PATH: "relative.sqlite" }), /absolute/);

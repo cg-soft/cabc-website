@@ -6,7 +6,6 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateNotifications, migrateRegistrationAudit } from "./migrate.mjs";
 import { renderMail } from "./notifications.mjs";
 
 test("wildcard placeholder members", async t => {
@@ -65,8 +64,6 @@ test("wildcard placeholder members", async t => {
     const rows = sql => db.prepare(sql).all().map(r => ({ ...r }));
 
     await t.test("everyone can view directors but only an administrator can assign them", async () => {
-      migrateRegistrationAudit(file);
-      migrateNotifications(file);
       const director = addMember(db, { name: "-Director-", email: "director@example.test", password });
       assert.throws(() => addMember(db, { name: "-Director-", email: "duplicate@example.test", password }), /already exists/);
       assert.equal(await login("director@example.test"), undefined);

@@ -7,76 +7,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, addMember, ROOT, hashToken } from "./db.mjs";
-import { migrateTeamEvents } from "./migrate.mjs";
 import { createApp } from "./server.mjs";
-
-test("explicit additive team-events migration", async t => {
-  const directory = mkdtempSync(path.join(tmpdir(), "cabc-team-migration-"));
-  const file = path.join(directory, "club.sqlite");
-  let db;
-  try {
-    await t.test("missing database is not created", () => {
-      assert.throws(() => migrateTeamEvents(file), /not found/);
-      assert.equal(existsSync(file), false);
-    });
-    db = new DatabaseSync(file);
-    db.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8"));
-    db.exec("INSERT INTO members VALUES(1,'Owner','owner@example.test','original-hash','admin'); INSERT INTO members VALUES(2,'Partner','partner@example.test','original-partner-hash','member'); INSERT INTO games VALUES(1,'2098-11-01','11:30','Existing game'); INSERT INTO entries VALUES(1,1,2); INSERT INTO entries VALUES(1,2,1); INSERT INTO sessions VALUES('original-session',1,9999999999999);");
-    const before = Object.fromEntries(["members", "games", "entries", "sessions"].map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
-    db.close(); db = openDatabase(file);
-    await t.test("new server refuses unmigrated schema without changing it", () => {
-      assert.throws(() => createApp({ db }), /node migrate.mjs team-events/);
-      assert.ok(!db.prepare("PRAGMA table_info(games)").all().some(c => c.name === "event_type"));
-      assert.ok(!db.prepare("SELECT name FROM sqlite_master WHERE name='team_members'").get());
-    });
-    await t.test("migration preserves accounts, passwords, sessions, games and registrations", () => {
-      const result = migrateTeamEvents(file);
-      assert.equal(result.applied, true);
-      assert.deepEqual(result.before, result.after);
-      for (const table of ["members", "entries", "sessions"])
-        assert.deepEqual(db.prepare(`SELECT * FROM ${table}`).all(), before[table]);
-      assert.deepEqual(db.prepare("SELECT id,date,time,name FROM games").all(), before.games);
-      assert.equal(db.prepare("SELECT event_type FROM games").get().event_type, "pairs");
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
-      assert.equal(db.prepare("SELECT count(*) AS n FROM team_members").get().n, 0);
-      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    });
-    await t.test("repeated CLI migration is safe and preserves existing types", () => {
-      db.exec("UPDATE games SET event_type='teams' WHERE id=1");
-      const result = spawnSync(process.execPath, ["migrate.mjs", "team-events"], { cwd: ROOT, env: { ...process.env, DB_PATH: file }, encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /already present/);
-      assert.equal(db.prepare("SELECT event_type FROM games").get().event_type, "teams");
-      assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key='migration:002-team-events'").get().n, 1);
-    });
-    await t.test("unsupported schema and incomplete prior migrations are refused", () => {
-      for (const version of [0, 2]) {
-        const bad = path.join(directory, `bad-${version}.sqlite`);
-        const conn = new DatabaseSync(bad);
-        conn.exec(`PRAGMA user_version=${version}`); conn.close();
-        assert.throws(() => migrateTeamEvents(bad), /Unsupported/);
-      }
-      const old = path.join(directory, "old.sqlite");
-      const conn = new DatabaseSync(old);
-      conn.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8").replace(",\n  name TEXT NOT NULL DEFAULT ''", ""));
-      conn.close();
-      assert.throws(() => migrateTeamEvents(old), /game-names first/);
-    });
-    await t.test("failed migration rolls back its column and metadata additions", () => {
-      const bad = path.join(directory, "conflict.sqlite");
-      const conn = new DatabaseSync(bad);
-      conn.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8"));
-      conn.exec("CREATE TABLE team_members (unexpected TEXT)");
-      conn.close();
-      assert.throws(() => migrateTeamEvents(bad));
-      const check = new DatabaseSync(bad);
-      try {
-        assert.ok(!check.prepare("PRAGMA table_info(games)").all().some(c => c.name === "event_type"));
-        assert.equal(check.prepare("SELECT count(*) AS n FROM metadata").get().n, 0);
-      } finally { check.close(); }
-    });
-  } finally { db?.close(); rmSync(directory, { recursive: true, force: true }); }
-});
 
 test("immediate formation of four-person teams", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-teams-"));
@@ -207,12 +138,11 @@ test("immediate formation of four-person teams", async t => {
       assert.equal((await req("/games/99/team", "DELETE", { teamId: "anything" }, tokens[0])).status, 409);
       assert.equal(rows().length, 0);
     });
-    await t.test("multiple teams, idempotent migration, backup and reopening preserve all members", async () => {
+    await t.test("multiple teams, backup and reopening preserve all members", async () => {
       assert.equal((await form(0, 1, 2, 3)).status, 200);
       assert.equal((await form(4, 5, 6, 7)).status, 200);
       assert.equal((await calendar()).body.teams.length, 2);
       const before = rows();
-      assert.equal(migrateTeamEvents(file).applied, false);
       assert.deepEqual(rows(), before);
       const copyFile = path.join(directory, "copy.sqlite");
       await backup(db, copyFile);

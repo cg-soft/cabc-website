@@ -37,28 +37,16 @@ Then add members through Add member in the browser, or in bulk with the importer
 ## Upgrading
 
 1. **Back up first** (`backup.mjs run`).
-2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `migrate.mjs`, `import-members.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `game-types.mjs`, `app.cjs`, the `*.sql` schemas and `package.json`.
-3. **Migrate** only when the release adds a table or column (below). Run each pending migration once with the same `DB_PATH`. They are additive, repeatable and report "already present" if installed.
+2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `game-types.mjs`, `app.cjs`, `schema.sql` and `package.json`.
+3. **Check the schema.** There are no migrations: `schema.sql` is the complete database structure and the app refuses to start on a database that lacks any part of it (the message names what is missing). The production database already has everything.
 4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers.
 5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
 
-### Migrations
+### Database schema
 
-Run in this order on an older database; skip any already applied.
+`schema.sql` is the one source of truth. A new installation runs `node manage.mjs init`, which creates every table, column and trigger in one step and records schema version 1. Startup checks that the expected tables, columns and triggers exist and never changes an existing database. If a later release has to change the structure of a database that already holds data, it will add an explicit migration and raise the schema version at that time; until then there is nothing to run.
 
-| Command | Adds | Needed for |
-|---|---|---|
-| `migrate.mjs game-names` | Game name column | Named games (required by everything else) |
-| `migrate.mjs team-events` | Event type and team table | Teams dates |
-| `migrate.mjs member-status` | Active flag and protection triggers | Deactivation (`demote` requires it) |
-| `migrate.mjs registration-audit` | Audit table | Acting for |
-| `migrate.mjs notifications` | Preferences and outbox | Email |
-| `migrate.mjs documents` | Documents tables | Members-only PDFs |
-| `migrate.mjs login-history` | Login history table | Sign-in history (sign-in works without it but records nothing) |
-| `migrate.mjs profile` | Four contact columns on members and a profile audit table | Contact details, roster, administrator edits of another member's profile |
-| `migrate.mjs game-types` | One ACBL game type column on games; existing dates become Club Game | ACBL game types such as Club Championship or STaC (dates work without it as plain Club Games) |
-
-New databases created with `init` include everything. Without the profile migration, Profile still handles email and password for the signed-in member; administrator edits of another member's email preference need it, and password changes work but are not logged. Features with no migration: placeholders and `-Director-`, My Own Dates, Export, Help, remembered sign-in, edit and delete games, the pair report and the member merge. `-Director-` needs the placeholder member created once through Add member.
+For a second instance: set its own `DB_PATH`, run `init`, create the first administrator, and use the same application files as the first instance.
 
 Compatibility notes: the Director rule, remembered-session renewal and the slideshow image allowlist live in `server.mjs`, so those releases need the backend files and a restart, not just `public/`.
 
@@ -77,10 +65,10 @@ env DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal /opt/alt/alt-nodejs
 | `manage.mjs reset-password` | Asks for the email, prints a new password once, ends that account's sessions; will not reactivate an inactive account |
 | `manage.mjs promote` / `demote` | Asks for the email; ends the account's sessions. Demote requires typing `DEMOTE` and refuses to remove the last active administrator |
 | `manage.mjs merge-member [--dry-run]` | Asks for the email to keep and the duplicate to retire; shows the plan; applying needs typing `MERGE`. Moves registrations, partner links and team places, refuses on conflicting bookings, deactivates the duplicate. Needs `merge-member.mjs`. Run the dry run first |
-| `manage.mjs login-history [days]` | Last 30 days by default; needs the login-history migration |
-| `manage.mjs pair-report [--played]` | Read-only; no migration or restart; needs `manage.mjs` and `pair-report.mjs` |
+| `manage.mjs login-history [days]` | Last 30 days by default |
+| `manage.mjs pair-report [--played]` | Read-only; no restart; needs `manage.mjs` and `pair-report.mjs` |
 | `import-members.mjs FILE --dry-run` then `--apply` | CSV header `name,email,initial-password` (template in `examples/members-template.csv`); adds accounts only, never overwrites credentials; `--skip-existing` ignores known emails. `chmod 600` the CSV, delete it afterwards, and give members their passwords privately |
-| `import-contacts.mjs FILE --dry-run` then `--apply` | Needs the profile migration. CSV has an `email` column plus any of `address`, `home-phone`, `work-phone`, `cell-phone` (template in `examples/contacts-template.csv`). Members are matched by email; blank cells never clear anything; existing values are kept unless `--overwrite`. Inactive or unknown emails reject the whole file. `chmod 600` the CSV and delete it afterwards |
+| `import-contacts.mjs FILE --dry-run` then `--apply` | CSV has an `email` column plus any of `address`, `home-phone`, `work-phone`, `cell-phone` (template in `examples/contacts-template.csv`). Members are matched by email; blank cells never clear anything; existing values are kept unless `--overwrite`. Inactive or unknown emails reject the whole file. `chmod 600` the CSV and delete it afterwards |
 | `manage.mjs preview` | Fictional data for an isolated preview only (`PREVIEW_MODE=1`), never real data |
 
 `manage.mjs` commands that change accounts need an interactive terminal.
@@ -107,7 +95,7 @@ Members turn notices on or off in Profile (administrators can do so for a member
 
 Registration and cancellation mail is queued by the app and sent by a separate worker; SMTP never runs inside a calendar request, so mail outages do not block registration.
 
-1. Run `migrate.mjs notifications`, then `npm ci --omit=dev --ignore-scripts` to install `nodemailer` (upload `node_modules/nodemailer/` complete if you build elsewhere).
+1. Run `npm ci --omit=dev --ignore-scripts` to install `nodemailer` (upload `node_modules/nodemailer/` complete if you build elsewhere).
 2. Create a private env file (for example `/home/cabc/private/cabc-mail.env`, mode 600), outside every public directory:
 
 ```text
@@ -145,6 +133,6 @@ Website-only releases change only the frontend stamp and need no restart; any ba
 ## Troubleshooting
 
 - 404 for `app.js`, `config.js` or `style.css`: the public files are not in the public directory, or `PUBLIC_DIR` is wrong.
-- "Incompatible database schema" or a migration message at startup: run the named migration with the same `DB_PATH`; startup never migrates.
+- "Incompatible database schema" or "schema is incomplete" at startup: the database was not created from this release's `schema.sql`. Check `DB_PATH` points at the live file, or restore a backup; startup never alters a database.
 - Commands report "Database not initialized": `DB_PATH` is relative, mistyped or points at a different file. Use the absolute live path and the absolute Node path.
 - A feature seems missing after an upload: check the About version panel for a frontend/backend mismatch, then restart.

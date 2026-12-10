@@ -7,7 +7,6 @@ import { once } from "node:events";
 import { Readable, PassThrough } from "node:stream";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateDocuments } from "./migrate.mjs";
 import { configuration, setup, runBackup, restoreCopy } from "./backup.mjs";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_STORAGE, createDocumentHandler } from "./documents.mjs";
 
@@ -170,18 +169,6 @@ test("documents: visibility, mutation and protected file delivery", async t => {
     f.db.prepare("UPDATE members SET active=0 WHERE id=?").run(f.ids.Admin);
     assert.equal((await f.request("/documents", { token: f.admin })).status, 401);
   });
-});
-
-test("documents migration is additive, repeatable and retains legacy data", async t => {
-  const f = await fixture(t);
-  // Disposable fixture only: model a database created before documents existed.
-  f.db.exec("DROP TABLE document_audit; DROP TABLE documents");
-  assert.equal((await f.request("/documents", { token: f.admin })).status, 503);
-  const result = migrateDocuments(f.filename);
-  assert.equal(result.applied, true); assert.deepEqual(result.before, result.after);
-  assert.equal(migrateDocuments(f.filename).applied, false);
-  assert.equal((await f.upload()).status, 201);
-  assert.equal(f.db.prepare("PRAGMA user_version").get().user_version, 1);
 });
 
 test("uploads reauthenticate after streaming and cap concurrent requests", async t => {

@@ -4,9 +4,6 @@ import { gameTitle } from "./game-types.mjs";
 import { transaction, wildcardType } from "./db.mjs";
 
 export const MAIL_FROM = { name: "CABC Calendar", address: "calendar@cabc.club" };
-export function notificationsAvailable(db) {
-  return db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('notification_preferences','notification_outbox')").get().n === 2;
-}
 export function preference(db, memberId) {
   db.prepare("INSERT INTO notification_preferences(member_id,token,updated_at) VALUES(?,?,?) ON CONFLICT(member_id) DO NOTHING")
     .run(memberId, randomBytes(32).toString("hex"), new Date().toISOString());
@@ -22,7 +19,6 @@ export function entrySnapshot(db, gameId) {
   return db.prepare("SELECT member_id,partner_id FROM entries WHERE game_id=? ORDER BY member_id").all(gameId);
 }
 export function queueChanges(db, { game, before, after, actor, cancelledGame = false, now = Date.now() }) {
-  if (!notificationsAvailable(db)) return;
   const previous = new Map(before.map(e => [e.member_id, e]));
   const current = new Map(after.map(e => [e.member_id, e]));
   const event = randomBytes(16).toString("hex");
@@ -99,7 +95,6 @@ function failure(error, phase) {
 export async function processQueue(db, { transport, batch = 5, site = "https://cabc.club", now = () => Date.now() }) {
   if (db.prepare("SELECT value FROM metadata WHERE key='preview'").get()?.value === "1")
     throw new Error("Email delivery is forbidden for a preview database.");
-  if (!notificationsAvailable(db)) throw new Error("Run node migrate.mjs notifications first.");
   const owner = randomBytes(16).toString("hex"), lease = 10 * 60 * 1000;
   const acquired = transaction(db, () => {
     const old = db.prepare("SELECT value FROM metadata WHERE key='email-worker-lock'").get();

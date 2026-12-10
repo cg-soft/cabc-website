@@ -1,33 +1,11 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { HttpError, ROOT, wildcardType } from "./db.mjs";
+import { HttpError, wildcardType } from "./db.mjs";
 
-// Optional contact details on members. Columns are added by the explicit
-// profile migration, never at startup, so older databases keep working.
+// Optional contact details on members (columns defined in schema.sql).
 export const CONTACT_FIELDS = Object.freeze({
   address: "address", homePhone: "phone_home", workPhone: "phone_work", cellPhone: "phone_cell"
 });
 const COLUMNS = Object.values(CONTACT_FIELDS);
 const LABELS = { address: "Mailing address", homePhone: "Home phone", workPhone: "Work phone", cellPhone: "Cell phone" };
-
-export function profileAvailable(db) {
-  const names = db.prepare("PRAGMA table_info(members)").all().map(column => column.name);
-  return COLUMNS.every(name => names.includes(name)) &&
-    !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='profile_audit'").get();
-}
-export function installProfile(db) {
-  // Caller must hold a write transaction; used only for init and explicit migration.
-  const existing = db.prepare("PRAGMA table_info(members)").all();
-  let applied = false;
-  for (const name of COLUMNS) {
-    const column = existing.find(item => item.name === name);
-    if (!column) { db.exec(`ALTER TABLE members ADD COLUMN ${name} TEXT`); applied = true; }
-    else if (column.type.toUpperCase() !== "TEXT") throw new Error(`Existing members.${name} requires manual review.`);
-  }
-  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='profile_audit'").get()) applied = true;
-  db.exec(readFileSync(path.join(ROOT, "profile-schema.sql"), "utf8"));
-  return applied;
-}
 
 export function cleanPhone(value, field) {
   if (value === undefined || value === null) return null;

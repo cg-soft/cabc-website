@@ -1,6 +1,6 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+cdb02c007f28";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+2ce92a90a54b";
+  const FRONTEND_VERSION = "1.0.1+2210f49e9d7f";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
@@ -574,7 +574,7 @@
       openDialog("Delete this game?", `${summary}<p>This permanently deletes this game and all its registrations and teams. Member accounts and other games will not change. This cannot be undone.</p><p class="small-note">Previously imported calendar files will not update automatically.</p><form id="delete-game-form" ${attrs}><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Delete game</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
       dialog.querySelector('#delete-game-form [data-action="close-dialog"]').focus();
     } else {
-      openDialog("Edit game", `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label>${state.calendar.gameTypesAvailable ? `<label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label>` : ""}<p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+      openDialog("Edit game", `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
     }
   }
   async function enter(result) {
@@ -687,7 +687,7 @@
         }
         await loadCalendar(); return;
       }
-      if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label>${state.calendar?.gameTypesAvailable ? `<label>ACBL game type${gameTypeSelect("club-game")}</label>` : ""}<label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
+      if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
       if (action === "edit-game" || action === "delete-game") {
         control.disabled = true;
         try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
@@ -989,16 +989,14 @@
     const other = data.delegated, name = esc(data.member.name);
     const attrs = `data-member="${data.member.id}" data-delegated="${other}" data-name="${name}"`;
     const who = other ? `${name}’s` : "your";
-    const contact = !data.contactAvailable ? '<p class="empty-copy">Contact details will be available after the administrator finishes the server update.</p>'
-      : `<form id="profile-contact-form" ${attrs}>
+    const contact = `<form id="profile-contact-form" ${attrs}>
           <label>Mailing address<textarea name="address" rows="4" maxlength="300" autocomplete="street-address">${esc(data.contact.address)}</textarea></label>
           <label>Home phone<input name="homePhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel-national"}" value="${esc(data.contact.homePhone)}"></label>
           <label>Work phone<input name="workPhone" type="tel" maxlength="40" autocomplete="off" value="${esc(data.contact.workPhone)}"></label>
           <label>Cell phone<input name="cellPhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel"}" value="${esc(data.contact.cellPhone)}"></label>
           <p class="small-note">All optional. Phone numbers may include an extension, such as (415) 555-0123 x45. Clear a box to remove it.</p>
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save contact details</button></form>`;
-    const email = !data.emailAvailable ? '<p class="empty-copy">Email notifications are not installed on this server yet.</p>'
-      : `<form id="profile-email-form" ${attrs}><label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
+    const email = `<form id="profile-email-form" ${attrs}><label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
           <p class="small-note">Includes partner registrations, cancellations and cancelled games. Turning emails off does not change registrations.</p>
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save email preferences</button></form>`;
     const password = other ? `<form id="profile-password-form" ${attrs}>

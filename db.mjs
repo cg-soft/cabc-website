@@ -3,8 +3,6 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypt
 import { mkdirSync, existsSync, readFileSync, chmodSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installProfile } from "./profile.mjs";
-import { installGameTypes } from "./game-types.mjs";
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA = 1;
@@ -51,27 +49,13 @@ export function openDatabase(filename = process.env.DB_PATH || path.join(ROOT, "
       if (version !== 0 && version !== SCHEMA) throw new Error("Unsupported database version.");
       db.exec("BEGIN IMMEDIATE");
       try {
+        // schema.sql is idempotent (IF NOT EXISTS); it is the complete schema.
         db.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8"));
-        // Only a genuinely new database gets the new feature schema here.
-        // Existing databases always require the explicit migration command.
-        if (version === 0) {
-          db.exec("ALTER TABLE games ADD COLUMN event_type TEXT NOT NULL DEFAULT 'pairs' CHECK(event_type IN ('pairs','teams'))");
-          db.exec(readFileSync(path.join(ROOT, "team-schema.sql"), "utf8"));
-          installMemberStatus(db);
-          db.exec(readFileSync(path.join(ROOT, "registration-audit-schema.sql"), "utf8"));
-          db.exec(readFileSync(path.join(ROOT, "notification-schema.sql"), "utf8"));
-          db.exec(readFileSync(path.join(ROOT, "documents-schema.sql"), "utf8"));
-          db.exec(readFileSync(path.join(ROOT, "login-history-schema.sql"), "utf8"));
-          installProfile(db);
-          installGameTypes(db);
-        }
         db.exec("COMMIT");
       }
       catch (error) { db.exec("ROLLBACK"); throw error; }
     } else if (version !== SCHEMA) throw new Error("Incompatible database schema. Startup never migrates databases.");
-    for (const table of ["members", "sessions", "games", "entries", "metadata"]) db.prepare(`SELECT * FROM ${table} LIMIT 0`).all();
-    if (!db.prepare("PRAGMA table_info(games)").all().some(column => column.name === "name"))
-      throw new Error("Game-name migration required. Run node migrate.mjs game-names with the same DB_PATH. Startup never migrates databases.");
+    verifySchema(db);
     chmodSync(file, 0o600);
     db.exec("PRAGMA journal_mode=WAL;");
     return db;
@@ -82,36 +66,37 @@ export function transaction(db, fn) {
   try { const value = fn(); db.exec("COMMIT"); return value; }
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
-export function installMemberStatus(db) {
-  // Caller must hold a write transaction; used only for explicit migration/init.
-  const columns = db.prepare("PRAGMA table_info(members)").all();
-  const definitions = {
-    active: "INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))",
-    deactivated_at: "TEXT",
-    deactivated_by: "INTEGER REFERENCES members(id)"
-  };
-  let applied = false;
-  for (const [name, definition] of Object.entries(definitions)) {
-    const existing = columns.find(column => column.name === name);
-    if (!existing) {
-      db.exec(`ALTER TABLE members ADD COLUMN ${name} ${definition}`);
-      applied = true;
-    } else if (existing.type.toUpperCase() !== definition.split(" ")[0] || (name === "active" && !existing.notnull)) {
-      throw new Error(`Existing members.${name} requires manual review.`);
-    }
+// Everything the application needs. A database missing any of it was not created
+// from this release's schema.sql, so startup refuses it instead of failing later.
+const REQUIRED_COLUMNS = {
+  members: ["id", "name", "email", "password", "role", "active", "deactivated_at", "deactivated_by", "address", "phone_home", "phone_work", "phone_cell"],
+  sessions: ["hash", "member_id", "expires"],
+  games: ["id", "date", "time", "name", "event_type", "acbl_game_type"],
+  entries: ["game_id", "member_id", "partner_id"],
+  metadata: ["key", "value"],
+  team_members: ["game_id", "member_id", "team_id"],
+  registration_audit: ["id", "action", "before_json", "after_json"],
+  notification_preferences: ["member_id", "enabled", "token"],
+  notification_outbox: ["id", "event_id", "member_id", "state", "next_attempt"],
+  documents: ["id", "title", "visibility", "content", "revision"],
+  document_audit: ["id", "document_id", "action"],
+  login_history: ["id", "created_at", "member_id", "remembered"],
+  profile_audit: ["id", "actor_id", "target_id", "action", "detail"]
+};
+const REQUIRED_TRIGGERS = ["dissolve_team_before_entry_delete", "dissolve_team_before_partner_change", "inactive_session_insert",
+  "inactive_session_update", "inactive_entry_insert", "inactive_entry_update", "revoke_inactive_sessions",
+  "protect_last_active_admin_update", "protect_last_active_admin_delete"];
+export function verifySchema(db) {
+  const missing = [];
+  for (const [table, columns] of Object.entries(REQUIRED_COLUMNS)) {
+    const present = db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name);
+    if (!present.length) missing.push(`table ${table}`);
+    else for (const column of columns) if (!present.includes(column)) missing.push(`${table}.${column}`);
   }
-  if (db.prepare("SELECT id FROM members WHERE active NOT IN (0,1) OR active IS NULL LIMIT 1").get())
-    throw new Error("Invalid member status requires manual review.");
-  db.exec(readFileSync(path.join(ROOT, "member-status-schema.sql"), "utf8"));
-  return applied;
-}
-export function requireMemberStatus(db) {
-  const columns = db.prepare("PRAGMA table_info(members)").all();
-  const names = ["inactive_session_insert", "inactive_session_update", "inactive_entry_insert", "inactive_entry_update",
-    "revoke_inactive_sessions", "protect_last_active_admin_update", "protect_last_active_admin_delete"];
-  if (!["active", "deactivated_at", "deactivated_by"].every(name => columns.some(c => c.name === name)) ||
-      names.some(name => !db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name=?").get(name)))
-    throw new Error("Member-status migration required. Run node migrate.mjs member-status with the same DB_PATH. Startup never migrates databases.");
+  for (const name of REQUIRED_TRIGGERS)
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(name)) missing.push(`trigger ${name}`);
+  if (missing.length)
+    throw new Error(`Database schema is incomplete (missing ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? ", ..." : ""}). Create a new database with node manage.mjs init, or restore a backup. Startup never changes an existing schema.`);
 }
 export const WILDCARD_TYPES = Object.freeze({ "-Unavailable-": "unavailable", "-Standby-": "standby", "-Guest-": "guest", "-Director-": "director" });
 // Only these exact account names receive placeholder behavior; any other member

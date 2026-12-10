@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, transaction, wildcardType } from "./db.mjs";
 import { ImportError, parseRecords, privatePath, readPrivateCsv } from "./import-members.mjs";
-import { CONTACT_FIELDS, cleanAddress, cleanPhone, profileAvailable, readContact } from "./profile.mjs";
+import { CONTACT_FIELDS, cleanAddress, cleanPhone, readContact } from "./profile.mjs";
 
 const MAX_ROWS = 5000;
 const COLUMNS = { email: null, address: "address", "home-phone": "homePhone", "work-phone": "workPhone", "cell-phone": "cellPhone" };
@@ -48,7 +48,6 @@ export function parseContacts(text) {
 }
 
 function plan(db, rows, overwrite) {
-  if (!profileAvailable(db)) throw new ImportError("Run node migrate.mjs profile first; contact details are not installed.");
   const members = new Map(db.prepare("SELECT id,name,email,active FROM members").all().map(row => [row.email.toLowerCase(), row]));
   const issues = [], updates = [];
   const summary = { rows: rows.length, updated: 0, unchanged: 0, fieldsSet: 0, fieldsKept: 0 };

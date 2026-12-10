@@ -1,11 +1,9 @@
-import { requireMemberStatus, transaction, wildcardType } from "./db.mjs";
-import { profileAvailable } from "./profile.mjs";
+import { transaction, wildcardType } from "./db.mjs";
 
 const getMember = (db, email) => db.prepare("SELECT id,name,email,role,active FROM members WHERE email=?").get(email);
 const sortMember = (a, b) => a.member_id - b.member_id;
 
 function planMerge(db, keepEmail, retireEmail) {
-  requireMemberStatus(db);
   const keep = getMember(db, keepEmail), retire = getMember(db, retireEmail);
   if (!keep || !retire) throw new Error("Both email addresses must match existing accounts.");
   if (keep.id === retire.id) throw new Error("Choose two different accounts.");
@@ -74,7 +72,7 @@ function planMerge(db, keepEmail, retireEmail) {
     throw new Error("A notification to the duplicate is in flight. Wait for the mail worker to finish, then retry.");
   const sessions = db.prepare("SELECT count(*) AS n FROM sessions WHERE member_id=?").get(retire.id).n;
   // Contact details the kept account lacks are copied from the duplicate.
-  const contactCopied = !profileAvailable(db) ? [] : [["address", "address"], ["phone_home", "home phone"], ["phone_work", "work phone"], ["phone_cell", "cell phone"]]
+  const contactCopied = [["address", "address"], ["phone_home", "home phone"], ["phone_work", "work phone"], ["phone_cell", "cell phone"]]
     .filter(([column]) => {
       const row = db.prepare(`SELECT (SELECT coalesce(${column},'') FROM members WHERE id=?) AS kept, (SELECT coalesce(${column},'') FROM members WHERE id=?) AS dup`).get(keep.id, retire.id);
       return !row.kept && row.dup;

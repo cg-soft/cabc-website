@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import path from "node:path";
-import { openDatabase, addMember, transaction, passwordHash, clubToday, requireMemberStatus, wildcardType } from "./db.mjs";
+import { openDatabase, addMember, transaction, passwordHash, clubToday, wildcardType } from "./db.mjs";
 import { upcomingPairs, describePairs, describePlayed } from "./pair-report.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
 
@@ -23,14 +23,11 @@ try {
       throw new Error("Set DB_PATH to the absolute path of the existing database or a test copy.");
   }
   db = openDatabase(undefined, ["init", "preview"].includes(command));
-  if (command === "demote") requireMemberStatus(db);
   if (command === "pair-report") {
     if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== "--played")) throw new Error("Usage: node manage.mjs pair-report [--played]");
     const today = process.env.PREVIEW_TODAY && db.prepare("SELECT 1 FROM metadata WHERE key='preview'").get() ? process.env.PREVIEW_TODAY : clubToday();
     console.log(process.argv[3] ? describePlayed(upcomingPairs(db, today, true), today) : describePairs(upcomingPairs(db, today)));
   } else if (command === "login-history") {
-    if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='login_history'").get())
-      throw new Error("Login-history migration required. Run node migrate.mjs login-history with the same DB_PATH.");
     const days = Number(process.argv[3] || 30);
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit",

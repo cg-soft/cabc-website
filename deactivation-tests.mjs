@@ -7,7 +7,6 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { ROOT, openDatabase, addMember, hashToken } from "./db.mjs";
-import { migrateTeamEvents, migrateMemberStatus } from "./migrate.mjs";
 import { importMembers } from "./import-members.mjs";
 import { createApp } from "./server.mjs";
 
@@ -27,72 +26,6 @@ function management(file, command, email) {
     child.on("close", code => { clearTimeout(timer); resolve({ code, output }); });
   });
 }
-
-test("explicit member-status migration", async t => {
-  const dir = mkdtempSync(path.join(tmpdir(), "cabc-status-migration-"));
-  const file = path.join(dir, "club.sqlite");
-  let db;
-  try {
-    await t.test("missing database is never initialized", () => {
-      assert.throws(() => migrateMemberStatus(file), /not found/);
-      assert.equal(existsSync(file), false);
-    });
-    db = new DatabaseSync(file);
-    db.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8"));
-    db.exec("INSERT INTO members VALUES(1,'Owner','owner@example.test','old-hash','admin'); INSERT INTO members VALUES(2,'Member','member@example.test','another-hash','member'); INSERT INTO games VALUES(1,'2026-10-26','11:30','Existing game'); INSERT INTO entries VALUES(1,1,2); INSERT INTO entries VALUES(1,2,1); INSERT INTO sessions VALUES('existing-session',2,9999999999999)");
-    await t.test("prerequisite team-events migration is explicit", () => {
-      assert.throws(() => migrateMemberStatus(file), /team-events first/);
-      assert.ok(!db.prepare("PRAGMA table_info(members)").all().some(c => c.name === "active"));
-      migrateTeamEvents(file);
-    });
-    const tables = ["members", "games", "entries", "sessions", "team_members"];
-    const before = Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
-    await t.test("server refuses old status schema without mutating it", () => {
-      assert.throws(() => createApp({ db }), /node migrate.mjs member-status/);
-      assert.ok(!db.prepare("PRAGMA table_info(members)").all().some(c => c.name === "active"));
-    });
-    await t.test("migration preserves all rows and credentials and defaults everyone to active", () => {
-      const result = migrateMemberStatus(file);
-      assert.equal(result.applied, true);
-      assert.deepEqual(result.before, result.after);
-      for (const table of tables.filter(t => t !== "members"))
-        assert.deepEqual(db.prepare(`SELECT * FROM ${table}`).all(), before[table]);
-      assert.deepEqual(db.prepare("SELECT id,name,email,password,role FROM members").all(), before.members);
-      for (const row of db.prepare("SELECT active,deactivated_at,deactivated_by FROM members").all()) {
-        assert.equal(row.active, 1); assert.equal(row.deactivated_at, null); assert.equal(row.deactivated_by, null);
-      }
-      assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
-      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    });
-    await t.test("repeat migration does not reactivate members or change their audit fields", () => {
-      db.exec("UPDATE members SET active=0,deactivated_at='2026-10-24T12:00:00Z',deactivated_by=1 WHERE id=2");
-      const current = db.prepare("SELECT * FROM members").all();
-      const result = migrateMemberStatus(file);
-      assert.equal(result.applied, false);
-      assert.deepEqual(db.prepare("SELECT * FROM members").all(), current);
-      assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key='migration:003-member-status'").get().n, 1);
-    });
-    await t.test("incompatible columns roll back partial additions and metadata", () => {
-      const bad = path.join(dir, "bad.sqlite");
-      const conn = new DatabaseSync(bad);
-      conn.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8")); conn.close();
-      migrateTeamEvents(bad);
-      const setup = new DatabaseSync(bad);
-      setup.exec("ALTER TABLE members ADD COLUMN deactivated_at INTEGER"); setup.close();
-      assert.throws(() => migrateMemberStatus(bad), /manual review/);
-      const verify = new DatabaseSync(bad);
-      try {
-        assert.ok(!verify.prepare("PRAGMA table_info(members)").all().some(c => c.name === "active"));
-        assert.equal(verify.prepare("SELECT count(*) AS n FROM metadata WHERE key='migration:003-member-status'").get().n, 0);
-      } finally { verify.close(); }
-    });
-    await t.test("unsupported schema is refused", () => {
-      const bad = path.join(dir, "unsupported.sqlite");
-      const conn = new DatabaseSync(bad); conn.exec("PRAGMA user_version=2"); conn.close();
-      assert.throws(() => migrateMemberStatus(bad), /Unsupported/);
-    });
-  } finally { db?.close(); rmSync(dir, { recursive: true, force: true }); }
-});
 
 test("safe administrator deactivation", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-deactivate-"));
@@ -238,10 +171,9 @@ test("safe administrator deactivation", async t => {
       assert.throws(() => db.prepare("UPDATE entries SET partner_id=? WHERE game_id=3 AND member_id=?").run(ids[1], ids[2]), /Inactive member/);
       assert.throws(() => db.prepare("UPDATE sessions SET member_id=? WHERE hash=?").run(ids[1], hashToken(tokens[5])), /Inactive member/);
     });
-    await t.test("repeated deactivation and migrations are harmless", async () => {
+    await t.test("repeated deactivation is harmless", async () => {
       const before = snapshot();
       assert.equal((await apply(ids[1], finalPlan.revision)).body.alreadyInactive, true);
-      assert.equal(migrateMemberStatus(file).applied, false);
       assert.equal(snapshot(), before);
     });
     await t.test("promote/reset commands and CSV import cannot reactivate the account", async () => {

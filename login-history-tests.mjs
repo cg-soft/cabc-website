@@ -7,7 +7,6 @@ import { once } from "node:events";
 import { spawnSync } from "node:child_process";
 import { openDatabase, addMember } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateLoginHistory } from "./migrate.mjs";
 
 const password = "Login-history-fixture-2026";
 async function fixture(t) {
@@ -39,18 +38,6 @@ test("successful logins are recorded with a timestamp; failures are not", async 
     [["Alex Chen", "alex@example.test", 0], ["Jamie Wu", "jamie@example.test", 1]]);
   for (const r of history) assert.ok(Math.abs(Date.parse(r.created_at) - Date.now()) < 60000);
   assert.equal(JSON.stringify(history).includes(password), false);
-});
-
-test("migration is additive and repeatable; sign-in works before it", async t => {
-  const f = await fixture(t);
-  f.db.exec("DROP TABLE login_history");
-  assert.equal((await f.login("alex@example.test")).status, 200);
-  const result = migrateLoginHistory(f.filename);
-  assert.equal(result.applied, true); assert.deepEqual(result.before, result.after);
-  assert.equal(migrateLoginHistory(f.filename).applied, false);
-  assert.equal(f.db.prepare("PRAGMA user_version").get().user_version, 1);
-  assert.equal((await f.login("alex@example.test")).status, 200);
-  assert.equal(rows(f.db).length, 1);
 });
 
 test("manage.mjs login-history lists recent sign-ins read-only", async t => {

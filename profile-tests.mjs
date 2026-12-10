@@ -7,8 +7,7 @@ import { once } from "node:events";
 import { spawnSync } from "node:child_process";
 import { openDatabase, addMember, HttpError } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { migrateProfile } from "./migrate.mjs";
-import { cleanPhone, cleanAddress, profileAvailable, rosterRows } from "./profile.mjs";
+import { cleanPhone, cleanAddress, rosterRows } from "./profile.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
 
 const password = "Profile-fixture-password-2026";
@@ -152,26 +151,6 @@ test("contact details never appear in the session, calendar or members list", as
     assert.equal(JSON.stringify(result.body).includes("SECRET-ADDRESS-9"), false, route);
     assert.equal(JSON.stringify(result.body).includes("555-0123"), false, route);
   }
-});
-
-test("migration is additive and repeatable; email and sign-in still work before it", async t => {
-  const f = await fixture(t);
-  for (const column of ["address", "phone_home", "phone_work", "phone_cell"]) f.db.exec(`ALTER TABLE members DROP COLUMN ${column}`);
-  f.db.exec("DROP TABLE profile_audit");
-  assert.equal(profileAvailable(f.db), false);
-  const before = await f.request("/profile", { token: f.tokens.jamie });
-  assert.equal(before.status, 200); assert.equal(before.body.contactAvailable, false); assert.equal(before.body.contact, null);
-  assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.tokens.jamie, body: { enabled: false } })).status, 200);
-  assert.equal((await f.request("/profile", { method: "PATCH", token: f.tokens.jamie, body: { cellPhone: "415-555-0123" } })).status, 503);
-  assert.equal((await f.request("/roster", { token: f.tokens.admin })).status, 503);
-  assert.equal((await f.request("/email/preferences", { method: "PATCH", token: f.tokens.admin, body: { memberId: f.ids["Robin Lin"], enabled: false } })).status, 503);
-  assert.equal((await f.request(`/members/${f.ids["Robin Lin"]}/password`, { method: "POST", token: f.tokens.admin,
-    body: { currentPassword: password, newPassword: "Another-new-password-2", confirmPassword: "Another-new-password-2", confirm: true } })).status, 200, "password reset works without the migration");
-  const result = migrateProfile(f.filename);
-  assert.equal(result.applied, true); assert.deepEqual(result.before, result.after);
-  assert.equal(migrateProfile(f.filename).applied, false);
-  assert.equal(f.db.prepare("PRAGMA user_version").get().user_version, 1);
-  assert.equal((await f.request("/profile", { method: "PATCH", token: f.tokens.jamie, body: { cellPhone: "415-555-0123" } })).status, 200);
 });
 
 test("merging accounts copies contact details the kept account lacks", async t => {
