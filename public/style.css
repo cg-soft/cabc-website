@@ -106,9 +106,10 @@ nav{display:flex;align-items:center;gap:var(--space-3)}
 .admin-actions{flex-wrap:wrap;justify-content:flex-end}
 .calendar-header{height:auto;min-height:96px;padding-block:var(--space-3)}
 .calendar-header nav{min-width:0}
-#acting-controls{width:clamp(160px,22vw,280px);min-width:0}
+#acting-controls{width:min(100%,320px);min-width:0;margin-bottom:var(--space-5)}
+#acting-controls[hidden]{display:none}
 .acting-identity{display:flex;flex-direction:column;gap:var(--space-1);margin:0;min-width:0;color:var(--muted);font-size:var(--text-xs)}
-.acting-identity select{width:100%;min-width:0;min-height:44px;margin:0;padding:var(--space-2);font-size:var(--text-base);color:var(--ink)}
+.acting-identity select{width:100%;min-width:0;height:44px;min-height:44px;margin:0;padding:var(--space-2);font-size:var(--text-base);color:var(--ink)}
 .calendar-header nav:has(.acting-identity){align-items:flex-start}
 .calendar-header nav:has(.acting-identity)>button{margin-top:calc(var(--text-xs)*1.55 + var(--space-1))}
 .acting-identity>span:first-child{line-height:1.55;white-space:nowrap}
@@ -128,6 +129,8 @@ nav{display:flex;align-items:center;gap:var(--space-3)}
 .is-offline body{padding-bottom:calc(var(--space-16) + var(--space-12) + env(safe-area-inset-bottom,0px))}
 .is-offline #toast{bottom:calc(var(--space-16) + var(--space-12) + env(safe-area-inset-bottom,0px))}
 @media(max-width:1000px){
+  .site-header:has(.view-picker) .brand{display:none}
+  .site-header:has(.view-picker) nav{margin-left:auto}
   .calendar-header .brand{display:none}
   .calendar-header nav{margin-left:auto}
 }
@@ -273,8 +276,14 @@ input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;borde
 .waiting h3{margin-bottom:var(--space-2)}
 .waiting p{margin-bottom:var(--space-1);color:var(--muted)}
 .empty-copy,.closed-note{font-size:var(--text-sm);color:var(--muted)}
-.show-filter{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-sm);color:var(--muted);margin-right:var(--space-2);margin-bottom:0}
-.show-filter select{width:auto;min-width:120px;height:44px;min-height:44px;margin-top:0;padding:var(--space-2) var(--space-3);font-size:var(--text-sm)}
+.view-picker{width:clamp(240px,24vw,300px)}
+.view-picker select{padding-right:1.75rem;font-size:.9375rem;text-overflow:ellipsis}
+.site-header:has(.view-picker){height:auto;min-height:96px;padding-block:var(--space-3)}
+.site-header nav:has(.view-picker){min-width:0;align-items:flex-end}
+.site-header nav:has(.view-picker)>button{margin-top:0}
+.site-header nav:has(.view-picker)>.identity{margin-bottom:var(--space-3)}
+.members-page .profile-section button{margin-top:var(--space-2)}
+.schedule-pane{max-width:760px}
 .wildcard-badge{font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere}
 .day.playing .wildcard-badge{white-space:nowrap}
 .wildcard-schedule{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 var(--space-5)}
@@ -376,8 +385,10 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .month-controls{margin-left:auto;flex-wrap:wrap;width:100%}
   .month-nav h2{font-size:1.4rem}
   .month-nav .compact{font-size:var(--text-xs);padding:var(--space-2)}
-  .show-filter{width:100%;margin-right:0;justify-content:space-between}
-  .show-filter select{flex:1;min-width:0}
+  .site-header:has(.view-picker){position:static}
+  .site-header nav:has(.view-picker){flex-direction:column;align-items:stretch;flex:1;gap:var(--space-3)}
+  .site-header nav:has(.view-picker)>button{align-self:flex-end}
+  .view-picker,#acting-controls{width:auto}
   .icon-button{width:32px}
   .day{height:81px;min-height:81px;padding:var(--space-2) var(--space-1)}
   .game-time{font-size:var(--text-xs);letter-spacing:-.04em}
@@ -417,7 +428,6 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .profile-page,.roster-page{max-width:720px;margin:0 auto;padding:var(--space-8) var(--space-6)}
 .roster-page{max-width:1080px}
 .profile-heading h1,.roster-heading h1{margin-bottom:var(--space-3)}
-.profile-picker{margin-bottom:var(--space-6)}
 .profile-identity{display:flex;flex-direction:column;gap:var(--space-1);margin:0 0 var(--space-6);overflow-wrap:anywhere}
 .profile-identity span{color:var(--muted);font-size:var(--text-sm)}
 .profile-section{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-6);margin-bottom:var(--space-6)}

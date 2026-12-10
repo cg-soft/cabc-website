@@ -15,6 +15,7 @@ function browserModel() {
   const status = { innerHTML: "", replaceChildren() { this.innerHTML = ""; } };
   const dialog = { addEventListener() {}, open: false };
   const sandbox = {
+    location: { hash: "#calendar" },
     document: {
       querySelector: selector => selector === "#dialog" ? dialog : selector === "#acting-controls" ? container : selector === "#acting-status" ? status : {},
       addEventListener: (name, handler) => { handlers[name] = handler; }
@@ -90,12 +91,14 @@ test("a demoted administrator cannot retain another member's scheduling perspect
   assert.equal(model.status.innerHTML, "");
 });
 
-test("administrator selector replaces header identity beside Home and Log out", () => {
+test("administrator selector sits in the calendar page body, not the header", () => {
   const model = browserModel();
   const shell = model.calendarShell();
   const header = shell.slice(0, shell.indexOf("</header>"));
-  assert.match(header, /id="acting-controls"[\s\S]*data-action="home"[\s\S]*data-action="logout"/);
+  assert.doesNotMatch(header, /acting-controls/);
+  assert.match(header, /data-view[\s\S]*data-action="logout"/);
   assert.equal((shell.match(/id="acting-controls"/g) || []).length, 1);
+  assert.ok(shell.indexOf("</header>") < shell.indexOf('id="acting-controls"'));
   assert.match(shell.slice(shell.indexOf("</header>")), /id="acting-status"/);
   model.drawActingControls();
   assert.match(model.container.innerHTML, /Myself \(QA Administrator\)/);

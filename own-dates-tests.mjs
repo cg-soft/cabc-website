@@ -88,7 +88,8 @@ function browserModel() {
     activeElement: null, querySelector: selector => selector === "#app" ? app : nodes[selector] ||= node(),
     addEventListener: (name, handler) => { handlers[name] = handler; }
   };
-  const sandbox = { document, window: { addEventListener() {} } };
+  const location = { hash: "#calendar" };
+  const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
     "  window.model = { state, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
@@ -105,7 +106,7 @@ function browserModel() {
         { gameId: 5, date: "2026-10-24", time: "11:30", gameName: "Other member", memberId: 2 }
       ] }
   });
-  return { ...model, handlers, nodes };
+  return { ...model, handlers, nodes, location };
 }
 
 test("My Own Dates renders escaped cross-month statuses without past or other-member entries", () => {
@@ -225,22 +226,37 @@ test("Show panels use single concise headings and omit wildcard assignment count
   }
 });
 
-test("Show handles own selection without wildcards and preserves it when Acting for changes", () => {
+test("View menu shows each schedule as a single pane, keeps it for Acting for, and returns to the calendar", () => {
   const model = browserModel();
   model.state.calendar.wildcards = [];
   model.drawCalendar();
-  assert.match(model.nodes["#calendar-content"].innerHTML, /My Own Dates/);
+  assert.match(model.nodes["#calendar-content"].innerHTML, /calendar-grid/);
+  assert.doesNotMatch(model.nodes["#calendar-content"].innerHTML, /show-filter|data-view/);
   const select = { value: "own" };
-  model.handlers.change({ target: { closest: selector => selector.includes("data-show") ? select : null } });
+  const choose = value => { select.value = value; model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } }); };
+  choose("own");
   assert.equal(model.state.showWildcard, "own");
-  assert.match(model.nodes["#calendar-content"].innerHTML, /value="own" selected/);
+  const pane = model.nodes["#calendar-content"].innerHTML;
+  assert.match(pane, /schedule-pane/); assert.match(pane, /Your schedule/);
+  assert.doesNotMatch(pane, /calendar-grid|month-nav/);
   model.state.user.role = "admin"; model.state.calendar.registrationRevisions = {};
   const acting = { value: "2" };
   model.handlers.change({ target: { closest: selector => selector.includes("data-acting") ? acting : null } });
   assert.equal(model.state.showWildcard, "own");
   assert.equal(model.state.actingMemberId, 2);
   assert.match(model.ownDatesPanel(), /Other member/);
-  select.value = "";
-  model.handlers.change({ target: { closest: selector => selector.includes("data-show") ? select : null } });
+  choose("calendar");
   assert.equal(model.state.showWildcard, null);
+  assert.match(model.nodes["#calendar-content"].innerHTML, /calendar-grid/);
+});
+
+test("View menu lists schedules and member pages, and other pages navigate by hash", () => {
+  const model = browserModel();
+  const select = { value: "roster" };
+  model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
+  assert.equal(model.location.hash, "#roster");
+  model.location.hash = "#calendar"; select.value = "w3";
+  model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
+  assert.equal(model.state.showWildcard, 3);
+  assert.match(model.nodes["#calendar-content"].innerHTML, /schedule-pane/);
 });

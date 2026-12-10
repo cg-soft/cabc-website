@@ -1,9 +1,11 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+2c5b8db9c1bb";
+  const FRONTEND_VERSION = "1.0.1+4b6bdbe767cd";
   const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Replaced Home with the View menu, which also has an Accounts page for administrators."],
+    ["2026-12-10", "The View menu now holds the calendar, schedules, Documents, Profile, Roster and About."],
     ["2026-12-10", "The roster page has a search box for names, email, phones and addresses, ready to type."],
     ["2026-12-09", "Dates now have an ACBL game type, such as Club Championship or STaC, which can be changed later."],
     ["2026-11-29", "Added a Profile page with contact details, and a printable roster for all members."],
@@ -35,7 +37,7 @@
     ["2026-10-20", "Introduced the member calendar and dance cards."]
   ];
   const app = document.querySelector("#app"), dialog = document.querySelector("#dialog");
-  const state = { token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, showWildcard: null, actingMemberId: null, schedulingPending: false };
+  const state = { token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, showWildcard: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
   let authRevision = 0, initialRestoreStarted = false;
   const documentUrls = new Set();
   let activeDocumentViewer = null, documentViewOpen = false, documentOpenRevision = 0;
@@ -50,7 +52,7 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.actingMemberId = null; state.showWildcard = null;
+    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
@@ -74,7 +76,33 @@
     const firstOfMonth = `${state.month || state.config.today.slice(0, 7)}-01`;
     return firstOfMonth > state.config.today ? firstOfMonth : state.config.today;
   };
-  const wildcardList = () => state.calendar?.wildcards || [];
+  const wildcardList = () => state.calendar?.wildcards || state.viewWildcards || [];
+  // One View menu moves between every member screen; the calendar and schedules share the #calendar route.
+  const currentView = () => {
+    const screen = location.hash.slice(1);
+    if (screen !== "calendar") return screen;
+    return state.showWildcard === "own" ? "own" : state.showWildcard ? `w${state.showWildcard}` : "calendar";
+  };
+  const viewOptions = () => {
+    const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
+    return [option("calendar", "Calendar"), option("own", "My Own Dates"), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
+      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts")] : []), option("about", "About")].join("");
+  };
+  const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
+  function drawViewBar() {
+    const select = document.querySelector("select[data-view]");
+    if (select) select.innerHTML = viewOptions();
+  }
+  // Pages other than the calendar learn the shared schedules in the background.
+  async function loadViewWildcards() {
+    if (state.calendar || state.viewWildcards) return;
+    const identity = sessionIdentity();
+    try {
+      const result = await api("/calendar");
+      if (sessionIdentity() !== identity) return;
+      state.viewWildcards = result.wildcards || []; drawViewBar();
+    } catch { /* The View menu still offers the fixed screens. */ }
+  }
   const wildcardById = id => wildcardList().find(w => w.id === id) || null;
   const partnerWildcardType = id => wildcardById(id)?.type || null;
   const wildcardStatus = { guest: "Playing with a guest", standby: "On standby", unavailable: "Unavailable", director: "Directing" };
@@ -88,11 +116,13 @@
   function drawActingControls() {
     const container = document.querySelector("#acting-controls");
     if (!container) return;
+    container.hidden = location.hash === "#calendar" && state.showWildcard !== null && state.showWildcard !== "own";
     const restoreFocus = document.activeElement === container.querySelector("select");
     const status = document.querySelector("#acting-status");
     if (status) status.replaceChildren();
     const identity = `<span class="identity">${esc(state.user?.name)}</span>`;
     if (state.user?.role !== "admin") { container.innerHTML = identity; state.actingMemberId = null; return; }
+    if (!state.calendar) { container.innerHTML = identity; return; }
     if (!state.calendar.registrationRevisions) {
       state.actingMemberId = null;
       container.innerHTML = identity;
@@ -171,6 +201,7 @@
     else if (screen === "documents" && state.user) renderDocuments();
     else if (screen === "profile" && state.user) renderProfile();
     else if (screen === "roster" && state.user) renderRoster();
+    else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } renderMembers(); }
     else renderLogin();
     window.scrollTo(0, 0);
   }
@@ -236,7 +267,7 @@
   }
   function renderAbout() {
     document.title = "About | Chinese American Bridge Club";
-    app.innerHTML = header(button("Home", "home", "quiet") + button("Login", "login", "primary")) +
+    app.innerHTML = header(state.user ? viewControl() + button("Log out", "logout", "quiet") : button("Home", "home", "quiet") + button("Login", "login", "primary")) +
       `<main class="simple-page about-page"><h1>About the club</h1>
       <p>The Chinese American Bridge Club is an invitational club offering sanctioned ACBL games every Monday at 11:30 AM. It is the oldest club in San Francisco, founded more than 65 years ago. Its uniqueness lies in the fact that it was founded as a social club to promote friendships throughout the community. Visitors are welcome but must be a guest of a member. If you are interested in playing or need more information, please email the club.</p>
       <section class="about-contact" aria-labelledby="about-contact-heading"><h2 id="about-contact-heading">Visit &amp; contact</h2>
@@ -255,6 +286,7 @@
       </div></details>
       <div class="small-note">The homepage currently uses illustrative photographs, not photographs of the club’s venue.</div></main>`;
     void loadBackendVersion(app.querySelector(".version-panel"));
+    if (state.user) void loadViewWildcards();
   }
   async function loadBackendVersion(panel) {
     const controller = new AbortController();
@@ -325,16 +357,15 @@
     } catch { if (container.isConnected) container.innerHTML = '<p class="form-error" role="alert">The service is unavailable. Please try again later.</p>'; }
   }
   function calendarShell() {
-    return header(`${state.user.role === "admin" ? `<div id="acting-controls"><span class="identity">${esc(state.user.name)}</span></div>` : `<span class="identity">${esc(state.user.name)}</span>`}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
+    return header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
       `<main class="calendar-page"><div class="calendar-heading"><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
-      <div class="admin-actions">${button("Documents", "documents", "quiet")}${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${button("Profile", "profile", "quiet")}${button("Roster", "roster", "quiet")}${state.user.role === "admin" ? `${button("Add member", "add-member", "quiet")}${button("Deactivate member", "deactivate-member", "quiet")}${button("+ Add date", "add-date", "primary")}` : ""}</div></div>
+      <div class="admin-actions">${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${state.user.role === "admin" ? button("+ Add date", "add-date", "primary") : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
-      ${state.user.role === "admin" ? '<div id="acting-status"></div>' : ""}
+      ${state.user.role === "admin" ? '<div id="acting-controls"></div><div id="acting-status"></div>' : ""}
       <div id="calendar-content" aria-busy="true"><div class="loading-surface">Loading the calendar…</div></div>${installHelp()}</main>`;
   }
   async function renderCalendar() {
     document.title = "Playing dates | Chinese American Bridge Club";
-    state.month = null; state.selected = null; state.showWildcard = null;
     app.innerHTML = calendarShell();
     await loadCalendar();
   }
@@ -371,7 +402,12 @@
   }
   function drawCalendar() {
     const { games, entries, today } = state.calendar;
-    drawActingControls();
+    if (state.showWildcard && state.showWildcard !== "own" && !wildcardById(state.showWildcard)) state.showWildcard = null;
+    drawActingControls(); drawViewBar();
+    if (state.showWildcard) {
+      document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
+      return;
+    }
     if (!state.calendar.months.length) {
       document.querySelector("#calendar-content").innerHTML = `<section class="no-games"><p class="eyebrow">Members’ calendar</p><h2>No upcoming games</h2><p>There are no games scheduled for today or later.</p><p class="muted">${state.user.role === "admin" ? "Use Add date to schedule the next game." : "Please check back when the club adds more playing dates."}</p></section>`;
       return;
@@ -380,7 +416,6 @@
     const start = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
     const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const cells = [];
-    const showWildcard = state.showWildcard ? wildcardById(state.showWildcard) : null;
     for (let i = 0; i < Math.ceil((start + days) / 7) * 7; i++) {
       const day = i - start + 1;
       if (day < 1 || day > days) { cells.push('<div class="day empty" aria-hidden="true"></div>'); continue; }
@@ -388,10 +423,9 @@
       const game = games.find(g => g.date === date);
       const own = game && entries.find(e => e.game_id === game.id && e.member_id === schedulingMember().id);
       const count = game ? pairRowsFor(entries.filter(e => e.game_id === game.id)).length : 0;
-      const assignments = showWildcard && game ? showWildcard.schedule.filter(r => r.gameId === game.id).length : 0;
       const label = `<span class="day-number ${date === today ? "today-number" : ""}">${day}</span>`;
-      cells.push(game ? `<button class="day playing ${state.selected === date ? "selected" : ""} ${date < today ? "past" : ""}" data-date="${date}" aria-pressed="${state.selected === date}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(date, { weekday: "long", month: "long", day: "numeric" }))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${assignments ? `, ${assignments} ${showWildcard.name}` : ""}${own ? ", registered" : ""}">
-        <span class="day-top">${label}${own ? '<span class="registration-mark" aria-label="Registered">✓</span>' : ""}</span>${game.name ? `<span class="game-name">${esc(game.name)}</span>` : ""}${typeTag(game)}<span class="game-time">${timeLabel(game.time)}</span><span class="game-meta">${gameCount(game, count)}${assignments ? `<span class="wildcard-badge"> · ${assignments} ${esc(showWildcard.name)}</span>` : ""}</span></button>` :
+      cells.push(game ? `<button class="day playing ${state.selected === date ? "selected" : ""} ${date < today ? "past" : ""}" data-date="${date}" aria-pressed="${state.selected === date}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(date, { weekday: "long", month: "long", day: "numeric" }))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${own ? ", registered" : ""}">
+        <span class="day-top">${label}${own ? '<span class="registration-mark" aria-label="Registered">✓</span>' : ""}</span>${game.name ? `<span class="game-name">${esc(game.name)}</span>` : ""}${typeTag(game)}<span class="game-time">${timeLabel(game.time)}</span><span class="game-meta">${gameCount(game, count)}</span></button>` :
         `<div class="day">${label}</div>`);
     }
     const agenda = games.map(game => {
@@ -401,14 +435,13 @@
       const ownType = own ? partnerWildcardType(own.partner_id) : null;
       const status = own ? (ownType ? wildcardStatus[ownType] : partner ? `With ${partner.name}` : "Registered · partner needed") :
         game.date < today ? "Registration closed" : "Choose your partner";
-      const assignments = showWildcard ? showWildcard.schedule.filter(r => r.gameId === game.id).length : 0;
-      return `<button class="agenda-date ${game.date === state.selected ? "selected" : ""} ${game.date < today ? "past" : ""}" data-date="${game.date}" aria-pressed="${game.date === state.selected}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(game.date, {weekday:"long",month:"long",day:"numeric"}))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${assignments ? `, ${assignments} ${showWildcard.name}` : ""}, ${esc(status)}">
+      return `<button class="agenda-date ${game.date === state.selected ? "selected" : ""} ${game.date < today ? "past" : ""}" data-date="${game.date}" aria-pressed="${game.date === state.selected}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(game.date, {weekday:"long",month:"long",day:"numeric"}))}, ${timeLabel(game.time)}, ${gameCount(game, count)}, ${esc(status)}">
         <span class="agenda-number"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></span>
-        <span class="agenda-copy"><strong>${esc(game.name || dateLabel(game.date,{weekday:"long"}))}</strong>${typeTag(game)}<span>${game.name ? `${dateLabel(game.date,{weekday:"short"})} · ` : ""}${timeLabel(game.time)} <span aria-hidden="true">·</span> ${gameCount(game, count)}${assignments ? ` <span aria-hidden="true">·</span> ${assignments} × ${esc(showWildcard.name)}` : ""}</span><span class="agenda-status">${esc(status)}</span></span>
+        <span class="agenda-copy"><strong>${esc(game.name || dateLabel(game.date,{weekday:"long"}))}</strong>${typeTag(game)}<span>${game.name ? `${dateLabel(game.date,{weekday:"short"})} · ` : ""}${timeLabel(game.time)} <span aria-hidden="true">·</span> ${gameCount(game, count)}</span><span class="agenda-status">${esc(status)}</span></span>
         <span class="agenda-indicator" aria-hidden="true">${own ? "✓" : "›"}</span></button>`;
     }).join("");
     document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout"><section class="calendar" aria-label="Playing dates calendar">
-      <div class="month-nav"><div class="month-title"><h2>${dateLabel(`${state.month}-01`, { month: "long", year: "numeric" })}</h2><p>${games.length} playing ${games.length === 1 ? "date" : "dates"} · Pacific time</p></div><div class="month-controls"><label class="show-filter">Show<select data-show="wildcard" aria-label="Show which schedule"><option value="">All members</option><option value="own"${state.showWildcard === "own" ? " selected" : ""}>My Own Dates</option>${wildcardList().map(w => `<option value="${w.id}"${state.showWildcard === w.id ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>${button("‹", "previous", "icon-button")}${button("Upcoming", "today", "quiet compact")}${button("›", "next", "icon-button")}</div></div>
+      <div class="month-nav"><div class="month-title"><h2>${dateLabel(`${state.month}-01`, { month: "long", year: "numeric" })}</h2><p>${games.length} playing ${games.length === 1 ? "date" : "dates"} · Pacific time</p></div><div class="month-controls">${button("‹", "previous", "icon-button")}${button("Upcoming", "today", "quiet compact")}${button("›", "next", "icon-button")}</div></div>
       <div class="weekdays" aria-hidden="true">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d => `<span>${d}</span>`).join("")}</div>
       <div class="calendar-grid">${cells.join("")}</div>
       <div class="playing-agenda">${agenda}</div>
@@ -447,7 +480,7 @@
     const title = { standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name;
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div></div>
       ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
-      <p class="small-note">Read-only view. Set Show to All members to return to your dance card.</p>`;
+      <p class="small-note">Read-only view. Choose Calendar in the View menu to register or change a date.</p>`;
   }
   function ownDatesPanel() {
     const member = schedulingMember();
@@ -463,7 +496,7 @@
         : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
     };
     return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`) : '<p class="empty-copy">No assignments for today or later.</p>'}
-      <p class="small-note">Select an assignment to open its dance card, or set Show to All members.</p>`;
+      <p class="small-note">Select an assignment to open its dance card on the calendar.</p>`;
   }
   function danceCard() {
     if (state.showWildcard === "own") return ownDatesPanel();
@@ -588,21 +621,19 @@
     if (actingSelect) {
       if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { actingSelect.value = state.actingMemberId || ""; return; }
       state.actingMemberId = actingSelect.value ? Number(actingSelect.value) : null;
-      if (state.showWildcard !== "own") state.showWildcard = null;
       state.generation++;
+      if (location.hash === "#profile") { drawActingControls(); void loadProfile(); return; }
       drawCalendar(); return;
     }
-    const profileSelect = event.target.closest("select[data-profile-member]");
-    if (profileSelect) {
-      state.profileMemberId = profileSelect.value ? Number(profileSelect.value) : null;
-      void loadProfile(); return;
-    }
     if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
-    const select = event.target.closest('select[data-show="wildcard"]');
+    const select = event.target.closest("select[data-view]");
     if (!select) return;
-    if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = state.showWildcard || ""; return; }
-    state.showWildcard = select.value === "own" ? "own" : select.value ? Number(select.value) : null;
-    drawCalendar();
+    if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = currentView(); return; }
+    const view = select.value;
+    if (view === "calendar" || view === "own" || /^w\d+$/.test(view)) {
+      state.showWildcard = view === "own" ? "own" : view === "calendar" ? null : Number(view.slice(1));
+      if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
+    } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
   document.addEventListener("click", async (event) => {
     if (state.schedulingPending) { event.preventDefault(); return; }
@@ -699,11 +730,10 @@
       if (action === "acting-reset") {
         if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
         state.actingMemberId = null;
-        if (state.showWildcard !== "own") state.showWildcard = null;
         state.generation++; drawCalendar(); return;
       }
       if (action === "wildcard-jump" || action === "own-date-jump") {
-        if (action === "own-date-jump") state.showWildcard = null;
+        state.showWildcard = null;
         const jump = control.dataset.jump;
         state.month = jump.slice(0, 7); state.selected = jump;
         await loadCalendar();
@@ -946,26 +976,24 @@
     }
   }
   const phoneLine = (label, value) => value ? `<div><span class="roster-label">${label}</span> ${esc(value)}</div>` : "";
-  function renderProfile() {
+  async function renderProfile() {
     document.title = "Profile | Chinese American Bridge Club";
-    state.profileMemberId = null;
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
+    const admin = state.user.role === "admin", identity = sessionIdentity(), generation = state.generation;
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
       `<main class="profile-page"><div class="profile-heading"><p class="eyebrow">Your account</p><h1>Profile</h1></div>
-      ${state.user.role === "admin" ? '<div id="profile-picker"></div>' : ""}
+      ${admin ? '<div id="acting-controls"></div>' : ""}
       <div id="profile-content" aria-live="polite" aria-busy="true"><p>Loading your profile…</p></div></main>`;
-    if (state.user.role === "admin") void loadProfilePicker();
+    void loadViewWildcards();
+    if (admin) {
+      // Acting for needs the member list, so refresh it before choosing whose profile to show.
+      try {
+        const result = await api("/calendar");
+        if (sessionIdentity() !== identity || state.generation !== generation) return;
+        state.calendar = result;
+      } catch { /* Without the list the administrator still sees their own profile. */ }
+      drawActingControls();
+    }
     void loadProfile();
-  }
-  async function loadProfilePicker() {
-    const identity = sessionIdentity(), generation = state.generation;
-    try {
-      const result = await api("/members/manage");
-      const container = document.querySelector("#profile-picker");
-      if (sessionIdentity() !== identity || state.generation !== generation || !container) return;
-      const members = result.members.filter(member => member.active === 1 && member.id !== state.user.id && !["-Guest-", "-Standby-", "-Unavailable-", "-Director-"].includes(member.name.trim()));
-      container.innerHTML = `<label class="profile-picker"><span>Profile of</span><select data-profile-member aria-label="Profile of">
-        <option value="">Myself (${esc(state.user.name)})</option>${members.map(member => `<option value="${member.id}">${esc(member.name)} (${esc(member.email)})</option>`).join("")}</select></label>`;
-    } catch { /* The picker is optional; the administrator can still edit their own profile. */ }
   }
   async function loadProfile() {
     const identity = sessionIdentity(), generation = state.generation;
@@ -973,15 +1001,14 @@
     if (!container) return;
     container.setAttribute("aria-busy", "true");
     try {
-      const id = state.profileMemberId;
+      const id = actingForMember() ? state.actingMemberId : null;
       const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
       container.innerHTML = profileSections(data);
     } catch (error) {
       if (sessionIdentity() !== identity || !container.isConnected) return;
-      if (state.profileMemberId) {
-        state.profileMemberId = null;
-        const select = document.querySelector("select[data-profile-member]"); if (select) select.value = "";
+      if (actingForMember()) {
+        state.actingMemberId = null; drawActingControls();
         toast(error.message); void loadProfile(); return;
       }
       container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
@@ -1022,11 +1049,12 @@
   }
   function renderRoster() {
     document.title = "Roster | Chinese American Bridge Club";
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
       `<main class="roster-page"><div class="roster-heading"><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
       <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
     document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });
+    void loadViewWildcards();
     void loadRoster();
   }
   function drawRoster() {
@@ -1061,13 +1089,22 @@
       if (container.isConnected) container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
     } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
   }
+  function renderMembers() {
+    document.title = "Accounts | Chinese American Bridge Club";
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
+      `<main class="profile-page members-page"><div class="profile-heading"><p class="eyebrow">Administrators</p><h1>Accounts</h1></div>
+      <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
+      <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section></main>`;
+    void loadViewWildcards();
+  }
   function renderDocuments() {
     document.title = "Documents | Chinese American Bridge Club";
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "documents-header") +
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "documents-header") +
       `<main class="documents-page"><div class="documents-heading"><div><p class="eyebrow">Members’ library</p><h1>Documents</h1><p>${state.user.role === "admin" ? "Manage private club PDFs and choose who can view them." : "Club documents shared with all active members."}</p></div>${state.user.role === "admin" ? button("Upload document", "upload-document", "primary") : ""}</div>
       ${state.config?.preview ? `<p class="preview-line">Fictional preview only. Do not upload private club documents here.</p>` : ""}
       <div id="documents-content" aria-live="polite"><p>Loading documents…</p></div>
       <p class="small-note">PDFs are available only while signed in. Downloaded copies cannot be recalled if access changes later.</p></main>`;
+    void loadViewWildcards();
     void loadDocuments();
   }
   async function loadDocuments() {
