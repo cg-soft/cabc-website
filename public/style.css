@@ -481,3 +481,4 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .roster-printed{display:block;margin-top:var(--space-4);font-size:9pt}
 }
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.schedule-pane .acting-identity + .wildcard-schedule, .schedule-pane .acting-identity { margin-bottom: 14px; }

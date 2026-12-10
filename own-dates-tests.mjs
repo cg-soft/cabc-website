@@ -101,7 +101,7 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
@@ -292,4 +292,35 @@ test("Open Dates lists upcoming games the member has no entry for, and refuses a
   model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
   assert.equal(model.state.showWildcard, "open");
   assert.match(model.nodes["#calendar-content"].innerHTML, /Dates to register/);
+});
+
+test("Game Types lists upcoming games by ACBL type for administrators only", () => {
+  const model = browserModel();
+  model.state.user.role = "admin";
+  model.state.calendar.upcomingGames = [
+    { gameId: 1, date: "2026-10-23", time: "11:30", gameName: "Past", eventType: "pairs", acbl_game_type: "stac" },
+    { gameId: 6, date: "2026-10-26", time: "11:30", gameName: "Plain", eventType: "pairs" },
+    { gameId: 7, date: "2027-01-04", time: "11:30", gameName: "Big <one>", eventType: "teams", acbl_game_type: "stac" },
+    { gameId: 8, date: "2027-01-11", time: "11:30", gameName: "Another", eventType: "pairs", acbl_game_type: "stac" }
+  ];
+  let html = model.gameTypesPanel();
+  assert.match(html, /<option value="all" selected>All types/); assert.match(html, /Plain/); assert.match(html, /Club Game/); assert.doesNotMatch(html, />Past</);
+  model.state.gameTypeFilter = "stac";
+  html = model.gameTypesPanel();
+  assert.match(html, /<option value="stac" selected>STaC/); assert.match(html, /Big &lt;one&gt;/); assert.match(html, /Team event · STaC/); assert.doesNotMatch(html, /Plain/);
+  model.state.gameTypeFilter = "charity";
+  assert.match(model.gameTypesPanel(), /No upcoming games of this type/);
+  delete model.state.calendar.upcomingGames;
+  assert.match(model.gameTypesPanel(), /unavailable until the updated server/);
+  model.state.calendar.upcomingGames = [];
+  const view = { value: "types" };
+  model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? view : null } });
+  assert.equal(model.state.showWildcard, "types");
+  assert.match(model.nodes["#calendar-content"].innerHTML, /Games by ACBL type/);
+  const filter = { value: "stac" };
+  model.handlers.change({ target: { value: "stac", closest: selector => selector.includes("data-game-type-filter") ? filter : null } });
+  assert.equal(model.state.gameTypeFilter, "stac");
+  model.state.user.role = "member";
+  model.state.showWildcard = "types"; model.drawCalendar();
+  assert.equal(model.state.showWildcard, null);
 });

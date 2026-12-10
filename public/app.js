@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+572784767b13";
+  const FRONTEND_VERSION = "1.0.1+b66a6c356ede";
   const EXPECTED_BACKEND_VERSION = "1.0.1+4996926d953e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
     ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
     ["2026-12-10", "Replaced Home with the View menu, which also has an Accounts page for administrators."],
     ["2026-12-10", "The View menu now holds the calendar, schedules, Documents, Profile, Roster and About."],
@@ -82,11 +83,11 @@
   const currentView = () => {
     const screen = location.hash.slice(1);
     if (screen !== "calendar") return screen;
-    return state.showWildcard === "own" || state.showWildcard === "open" ? state.showWildcard : state.showWildcard ? `w${state.showWildcard}` : "calendar";
+    return typeof state.showWildcard === "string" ? state.showWildcard : state.showWildcard ? `w${state.showWildcard}` : "calendar";
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
-    return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
+    return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
       option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
@@ -403,7 +404,8 @@
   }
   function drawCalendar() {
     const { games, entries, today } = state.calendar;
-    if (state.showWildcard && state.showWildcard !== "own" && state.showWildcard !== "open" && !wildcardById(state.showWildcard)) state.showWildcard = null;
+    if (state.showWildcard === "types" && state.user.role !== "admin") state.showWildcard = null;
+    if (state.showWildcard && typeof state.showWildcard !== "string" && !wildcardById(state.showWildcard)) state.showWildcard = null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
@@ -494,6 +496,18 @@
     return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
       <p class="small-note">Select a date to open its dance card on the calendar and register. Dates you marked Unavailable or Standby count as registered.</p>`;
   }
+  // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
+  function gameTypesPanel() {
+    const filter = Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all";
+    const picker = `<label class="acting-identity"><span>ACBL game type</span><select data-game-type-filter aria-label="ACBL game type"><option value="all"${filter === "all" ? " selected" : ""}>All types</option>${Object.entries(GAME_TYPE_LABELS).map(([value, text]) => `<option value="${value}"${value === filter ? " selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
+    const heading = `<div class="dance-date-header"><div><h2>Games by ACBL type</h2><p class="muted">Today and upcoming · Pacific time</p></div></div>${picker}`;
+    if (!Array.isArray(state.calendar.upcomingGames))
+      return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
+    const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
+    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
+    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Games by ACBL type", detail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
+      <p class="small-note">Select a date to open its dance card on the calendar. Change a game's type with Edit on its dance card.</p>`;
+  }
   function ownDatesPanel() {
     const member = schedulingMember();
     const heading = `<div class="dance-date-header"><div><h2>Your schedule</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div></div>`;
@@ -513,6 +527,7 @@
   function danceCard() {
     if (state.showWildcard === "own") return ownDatesPanel();
     if (state.showWildcard === "open") return openDatesPanel();
+    if (state.showWildcard === "types") return gameTypesPanel();
     if (state.showWildcard) {
       const panel = wildcardPanel();
       if (panel) return panel;
@@ -639,12 +654,17 @@
       drawCalendar(); return;
     }
     if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
+    if (event.target.closest("select[data-game-type-filter]")) {
+      state.gameTypeFilter = event.target.value;
+      if (state.showWildcard === "types") drawCalendar();
+      return;
+    }
     const select = event.target.closest("select[data-view]");
     if (!select) return;
     if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = currentView(); return; }
     const view = select.value;
-    if (view === "calendar" || view === "own" || view === "open" || /^w\d+$/.test(view)) {
-      state.showWildcard = view === "own" || view === "open" ? view : view === "calendar" ? null : Number(view.slice(1));
+    if (view === "calendar" || view === "own" || view === "open" || view === "types" || /^w\d+$/.test(view)) {
+      state.showWildcard = view === "own" || view === "open" || view === "types" ? view : view === "calendar" ? null : Number(view.slice(1));
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
