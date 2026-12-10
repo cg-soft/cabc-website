@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
@@ -164,4 +164,13 @@ test("merging accounts copies contact details the kept account lacks", async t =
   applyMemberMerge(f.db, plan);
   const row = f.db.prepare("SELECT address,phone_home,phone_cell FROM members WHERE id=?").get(keep);
   assert.deepEqual({ ...row }, { address: "9 Elm St", phone_home: "415-555-0003", phone_cell: "415-555-0001" });
+});
+
+test("the roster page has a search box that filters on the page and in print", () => {
+  const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
+  assert.match(source, /data-roster-search/);
+  assert.match(source, /document\.addEventListener\("input", event => \{ if \(event\.target\.matches\("input\[data-roster-search\]"\)\) drawRoster\(\)/);
+  assert.match(source, /No members match that search\./);
+  const draw = source.slice(source.indexOf("function drawRoster()"), source.indexOf("async function loadRoster()"));
+  for (const field of ["member.name", "member.email", "member.address", "member.homePhone", "member.workPhone", "member.cellPhone"]) assert.ok(draw.includes(field), field);
 });

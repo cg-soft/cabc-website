@@ -1,9 +1,11 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+2210f49e9d7f";
+  const FRONTEND_VERSION = "1.0.1+0bb200b55977";
   const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "The roster page has a search box for names, email, phones and addresses."],
+    ["2026-12-10", "The roster page has a search box for names, email, phones and addresses."],
     ["2026-12-09", "Dates now have an ACBL game type, such as Club Championship or STaC, which can be changed later."],
     ["2026-11-29", "Added a Profile page with contact details, and a printable roster for all members."],
     ["2026-11-26", "Email notices now use the email address of the member who triggered them as Reply-To."],
@@ -581,6 +583,7 @@
     acceptIdentity(result);
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
+  document.addEventListener("input", event => { if (event.target.matches("input[data-roster-search]")) drawRoster(); });
   document.addEventListener("change", event => {
     const actingSelect = event.target.closest('select[data-acting="member"]');
     if (actingSelect) {
@@ -1022,9 +1025,26 @@
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
       `<main class="roster-page"><div class="roster-heading"><div><p class="eyebrow">Members</p><h1>Club roster</h1></div>
-      <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print roster", "print-roster", "primary")}</div></div>
+      <div class="roster-controls"><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label>${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print roster", "print-roster", "primary")}</div></div>
       <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
     void loadRoster();
+  }
+  function drawRoster() {
+    const result = state.roster, container = document.querySelector("#roster-content");
+    if (!result || !container) return;
+    const query = (document.querySelector("input[data-roster-search]")?.value || "").trim().toLowerCase();
+    const digits = query.replace(/\D/g, "");
+    const matches = member => !query || [member.name, member.email, member.address, member.homePhone, member.workPhone, member.cellPhone]
+      .some(value => String(value || "").toLowerCase().includes(query)) ||
+      (digits.length >= 3 && [member.homePhone, member.workPhone, member.cellPhone].some(value => String(value || "").replace(/\D/g, "").includes(digits)));
+    const members = result.members.filter(matches);
+    const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
+      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${result.members.length}` : result.members.length} ${result.members.length === 1 && !query ? "member" : "members"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No members match that search.</p>'}
+        ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col">Mailing address</th></tr></thead><tbody>
+        ${members.map(member => `<tr><td data-label="Member"><strong>${esc(member.name)}</strong>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
+          <td data-label="Phone">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
+          <td data-label="Address" class="roster-address">${esc(member.address)}</td></tr>`).join("")}</tbody></table>` : ""}
+        <p class="roster-printed">Chinese American Bridge Club · Printed ${esc(printed)} by ${esc(result.printedBy)} · Confidential: for club business only.</p>`;
   }
   async function loadRoster() {
     const identity = sessionIdentity(), generation = state.generation;
@@ -1035,13 +1055,8 @@
       const inactive = document.querySelector("input[data-roster-inactive]")?.checked;
       const result = await api(`/roster${inactive ? "?inactive=1" : ""}`);
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
-      const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
-      container.innerHTML = `<p class="roster-count">${result.members.length} ${result.members.length === 1 ? "member" : "members"}</p>
-        <table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col">Mailing address</th></tr></thead><tbody>
-        ${result.members.map(member => `<tr><td data-label="Member"><strong>${esc(member.name)}</strong>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
-          <td data-label="Phone">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
-          <td data-label="Address" class="roster-address">${esc(member.address)}</td></tr>`).join("")}</tbody></table>
-        <p class="roster-printed">Chinese American Bridge Club · Printed ${esc(printed)} by ${esc(result.printedBy)} · Confidential: for club business only.</p>`;
+      state.roster = result;
+      drawRoster();
     } catch (error) {
       if (container.isConnected) container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
     } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }

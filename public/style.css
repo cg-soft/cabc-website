@@ -429,6 +429,8 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .roster-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-6);margin-bottom:var(--space-6)}
 .roster-controls{display:flex;align-items:center;gap:var(--space-5);flex-wrap:wrap}
 .roster-controls label{margin:0}
+.roster-search{flex:1 1 16rem}
+.roster-search input{width:100%;min-height:44px}
 .roster-count{margin:0 0 var(--space-3);color:var(--muted);font-size:var(--text-sm)}
 .roster-table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);font-size:var(--text-sm)}
 .roster-table th{text-align:left;background:var(--tint);color:var(--green);font-weight:600;padding:var(--space-3) var(--space-4)}
@@ -463,3 +465,4 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .roster-email,.roster-label,.roster-count{color:#000}
   .roster-printed{display:block;margin-top:var(--space-4);font-size:9pt}
 }
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
