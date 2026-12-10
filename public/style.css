@@ -487,3 +487,18 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .site-header nav:has(.view-picker)>button{flex:none;align-self:flex-end;white-space:nowrap}
   .view-picker,#acting-controls{width:auto}
 }
+
+/* Phones: the logo lines up with the View dropdown itself, not with its label. */
+@media(max-width:640px){
+  body:has(.view-picker) .floating-club-logo{top:37px}
+  .standalone-app:has(.view-picker) .floating-club-logo{top:calc(37px + var(--safe-top))}
+}
+
+/* Desktop and tablets: one centre line runs through the logo, the title, the identity, the dropdown and Log out.
+   The View label floats above the dropdown and takes no part in the centring. */
+@media(min-width:641px){
+  .site-header nav:has(.view-picker){align-items:center}
+  .site-header nav:has(.view-picker)>.identity{margin-bottom:0}
+  .site-header .view-picker{position:relative}
+  .site-header .view-picker>span:first-child{position:absolute;left:0;bottom:100%;margin-bottom:1px}
+}
