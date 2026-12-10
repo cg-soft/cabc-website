@@ -429,7 +429,9 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .roster-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-6);margin-bottom:var(--space-6)}
 .roster-controls{display:flex;align-items:center;gap:var(--space-5);flex-wrap:wrap}
 .roster-controls label{margin:0}
-.roster-search{flex:1 1 16rem}
+.roster-title{flex:1 1 20rem}
+.roster-title .eyebrow{margin-bottom:var(--space-2)}
+.roster-search{display:block;margin:0}
 .roster-search input{width:100%;min-height:44px}
 .roster-count{margin:0 0 var(--space-3);color:var(--muted);font-size:var(--text-sm)}
 .roster-table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);font-size:var(--text-sm)}
@@ -444,6 +446,7 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .profile-page,.roster-page{padding:var(--space-6) var(--space-4)}
   .profile-section{padding:var(--space-4)}
   .roster-heading{flex-direction:column;align-items:stretch}
+  .roster-title{flex:0 0 auto}
   .roster-table,.roster-table tbody,.roster-table tr,.roster-table td{display:block}
   .roster-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .roster-table tr{border-top:1px solid var(--line);padding:var(--space-3) 0}
@@ -456,6 +459,8 @@ dialog .small-note{margin-bottom:var(--space-5)}
   body{background:#fff;color:#000}
   .site-header,.floating-club-logo,.roster-controls,.eyebrow,.toast,#toast,.install-help{display:none!important}
   .roster-page{max-width:none;padding:0}
+  .roster-search{display:none!important}
+  .roster-title h1.visually-hidden{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}
   .roster-heading{margin-bottom:var(--space-3)}
   .roster-table{background:#fff;border:0;font-size:10pt}
   .roster-table thead{display:table-header-group}

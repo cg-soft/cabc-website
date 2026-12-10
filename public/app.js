@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+0bb200b55977";
+  const FRONTEND_VERSION = "1.0.1+7948c83eca1d";
   const EXPECTED_BACKEND_VERSION = "1.0.1+619c794970b5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -1024,8 +1024,8 @@
   function renderRoster() {
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${button("Calendar", "calendar", "quiet")}${button("Home", "home", "quiet")}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-      `<main class="roster-page"><div class="roster-heading"><div><p class="eyebrow">Members</p><h1>Club roster</h1></div>
-      <div class="roster-controls"><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label>${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print roster", "print-roster", "primary")}</div></div>
+      `<main class="roster-page"><div class="roster-heading"><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
+      <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div></main>`;
     void loadRoster();
   }
