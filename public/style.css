@@ -108,11 +108,11 @@ nav{display:flex;align-items:center;gap:var(--space-3)}
 .calendar-header nav{min-width:0}
 #acting-controls{width:min(100%,320px);min-width:0;margin-bottom:var(--space-5)}
 #acting-controls[hidden]{display:none}
-.acting-identity{display:flex;flex-direction:column;gap:var(--space-1);margin:0;min-width:0;color:var(--muted);font-size:var(--text-xs)}
+.acting-identity{display:flex;flex-direction:column;gap:.625rem;margin:0;min-width:0;color:var(--muted);font-size:var(--text-xs)}
 .acting-identity select{width:100%;min-width:0;height:44px;min-height:44px;margin:0;padding:var(--space-2);font-size:var(--text-base);color:var(--ink)}
 .calendar-header nav:has(.acting-identity){align-items:flex-start}
-.calendar-header nav:has(.acting-identity)>button{margin-top:calc(var(--text-xs)*1.55 + var(--space-1))}
-.acting-identity>span:first-child{line-height:1.55;white-space:nowrap}
+.calendar-header nav:has(.acting-identity)>button{margin-top:calc(var(--text-xs)*1.05 + .625rem)}
+.acting-identity>span:first-child{line-height:1.05;white-space:nowrap}
 .acting-signed-in{overflow-wrap:anywhere}
 .acting-context{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3) var(--space-5);background:var(--tint);border:1px solid var(--line);border-radius:5px;padding:var(--space-4);margin-bottom:var(--space-6);overflow-wrap:anywhere;font-size:var(--text-sm)}
 .acting-context>div{flex:1 1 280px;min-width:0}
@@ -195,7 +195,7 @@ figcaption{position:absolute;bottom:var(--space-8);left:clamp(var(--space-5),4vw
 .login-panel h1{font-size:2.65rem;margin-bottom:var(--space-3)}
 .login-panel form{margin:var(--space-8) 0 var(--space-5)}
 label{display:block;font-size:var(--text-sm);font-weight:500;margin-bottom:var(--space-5)}
-input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;border-radius:4px;background:var(--white);color:var(--ink);padding:var(--space-3);min-height:48px;margin-top:var(--space-2);font-size:var(--text-base)}
+input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;border-radius:4px;background:var(--white);color:var(--ink);padding:var(--space-3);min-height:48px;margin-top:.625rem;font-size:var(--text-base)}
 .form-error{font-size:var(--text-sm);color:var(--error);margin-bottom:var(--space-3)}
 .form-error:empty{display:none}
 .preview-access{border-top:1px solid var(--line);margin-top:var(--space-8);padding-top:var(--space-4)}
@@ -500,5 +500,5 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .site-header nav:has(.view-picker){align-items:center}
   .site-header nav:has(.view-picker)>.identity{margin-bottom:0}
   .site-header .view-picker{position:relative}
-  .site-header .view-picker>span:first-child{position:absolute;left:0;bottom:100%;margin-bottom:1px}
+  .site-header .view-picker>span:first-child{position:absolute;left:0;bottom:100%;margin-bottom:.625rem}
 }
