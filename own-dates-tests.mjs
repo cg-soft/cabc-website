@@ -108,7 +108,7 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, resetToDefault, location, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, calendarShell, resetToDefault, location, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
@@ -441,4 +441,11 @@ test("the club logo resets to the plain Calendar and forgets temporary choices",
   assert.equal(model.state.showWildcard, null); assert.equal(model.state.selected, null); assert.equal(model.state.month, null);
   assert.equal(model.state.actingMemberId, null); assert.equal(model.state.partnerPrefill, null); assert.equal(model.state.openPartnerId, null);
   assert.equal(model.state.gameTypeFilter, "all"); assert.equal(model.state.calendar, null);
+});
+
+test("the Playing dates heading and its buttons show only in the plain Calendar view", () => {
+  const model = browserModel();
+  model.state.showWildcard = null;
+  assert.doesNotMatch(model.calendarShell(), /calendar-heading" hidden/);
+  for (const view of ["own", "open", "types", 3]) { model.state.showWildcard = view; assert.match(model.calendarShell(), /calendar-heading" hidden/); }
 });

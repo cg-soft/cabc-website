@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+6240196c8709";
+  const FRONTEND_VERSION = "1.0.1+a15749551481";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Playing dates heading and its Help, Export and Add buttons show only in Calendar view."],
     ["2026-12-10", "Clicking the club logo returns to the Calendar and clears any Acting for choice."],
     ["2026-12-10", "My Own Dates, Standby, Director and Game Types views have a Print button."],
     ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
@@ -363,7 +364,7 @@
   }
   function calendarShell() {
     return header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
-      `<main class="calendar-page"><div class="calendar-heading"><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
+      `<main class="calendar-page"><div class="calendar-heading"${state.showWildcard !== null ? " hidden" : ""}><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
       <div class="admin-actions">${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${state.user.role === "admin" ? button("+ Add date", "add-date", "primary") : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
       ${state.user.role === "admin" ? '<div id="acting-controls"></div><div id="acting-status"></div>' : ""}
@@ -409,6 +410,9 @@
     const { games, entries, today } = state.calendar;
     if (state.showWildcard === "types" && state.user.role !== "admin") state.showWildcard = null;
     if (state.showWildcard && typeof state.showWildcard !== "string" && !wildcardById(state.showWildcard)) state.showWildcard = null;
+    // The page heading and its Help, Export and Add date buttons belong to the plain Calendar view only.
+    const heading = document.querySelector(".calendar-heading");
+    if (heading) heading.hidden = state.showWildcard !== null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;

@@ -203,6 +203,7 @@ input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;borde
 .preview-access>div{display:flex;gap:var(--space-5);flex-wrap:wrap}
 .preview-access button{font-size:var(--text-xs)}
 .calendar-page{max-width:1440px;margin:0 auto;padding:var(--space-8) clamp(var(--space-5),4vw,var(--space-16)) var(--space-12)}
+.calendar-heading[hidden]{display:none}
 .calendar-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-6);gap:var(--space-4)}
 .admin-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
 .preview-line{font-size:var(--text-xs);color:var(--muted);margin-top:calc(-1 * var(--space-4));margin-bottom:var(--space-6)}
