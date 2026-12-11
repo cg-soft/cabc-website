@@ -451,6 +451,21 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .roster-table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);font-size:var(--text-sm)}
 .roster-table th{text-align:left;background:var(--tint);color:var(--green);font-weight:600;padding:var(--space-3) var(--space-4)}
 .roster-table td{vertical-align:top;padding:var(--space-3) var(--space-4);border-top:1px solid var(--line);overflow-wrap:anywhere}
+.roster-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:var(--space-6);align-items:start}
+.roster-detail h2{margin:0 0 var(--space-3)}
+.roster-detail a{overflow-wrap:anywhere;color:var(--green)}
+.roster-contact-line{margin:var(--space-3) 0}
+.roster-find{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--line)}
+.roster-admin{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--line)}
+.roster-admin .quiet{margin-top:var(--space-2);border:1px solid var(--line)}
+.roster-table tbody tr{cursor:pointer}
+.roster-table tbody tr:hover,.roster-table tbody tr.selected{background:var(--tint)}
+.roster-table tbody tr.selected{box-shadow:inset 3px 0 0 var(--green)}
+.roster-name-button{padding:0;border:0;background:transparent;text-align:left;font:inherit;color:inherit}
+.roster-name-button:hover{background:transparent}
+@media screen{.roster-table .roster-more{display:none}}
+@media(max-width:800px){.roster-layout{grid-template-columns:1fr;gap:var(--space-5)}}
+@media print{.roster-detail{display:none!important}.roster-layout{display:block}.roster-name-button{font:inherit}}
 .roster-email{color:var(--muted)}
 .roster-address{white-space:pre-line}
 .roster-label{display:inline-block;min-width:3.2em;color:var(--muted)}
