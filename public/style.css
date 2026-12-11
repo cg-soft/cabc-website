@@ -520,6 +520,7 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .dc-date{font-weight:600;border-right:.5pt solid #888}
   .dc-blank{color:#a8a8a8}
   .dc-run{position:relative;break-inside:avoid}
-  .dc-run::after{content:"";position:absolute;top:0;bottom:0;right:0;left:3.6em;background:linear-gradient(to bottom right,transparent calc(50% - .4pt),#777 calc(50% - .4pt),#777 calc(50% + .4pt),transparent calc(50% + .4pt));-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .dc-slash{position:absolute;top:0;left:3.6em;width:calc(100% - 3.6em);height:100%;overflow:visible}
+  .dc-slash line{stroke:#777;stroke-width:.6pt}
   .dc-rows>:first-child{margin-top:0}
 }

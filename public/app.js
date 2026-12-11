@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+81168873b465";
+  const FRONTEND_VERSION = "1.0.1+ad6e070aafde";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -590,7 +590,7 @@
         for (let at = 0; at < cells.length;) {
           if (!cells[at].struck) { rows += `<li class="dc-row${cells[at].start ? " dc-month-start" : ""}">${cells[at].html}</li>`; at++; continue; }
           let end = at; while (end < cells.length && end - at < 8 && cells[end].struck && (end === at || !cells[end].start)) end++;
-          rows += `<li class="dc-run${cells[at].start ? " dc-month-start" : ""}">${cells.slice(at, end).map((cell, k) => `<div class="dc-row">${cell.html}</div>`).join("")}</li>`;
+          rows += `<li class="dc-run${cells[at].start ? " dc-month-start" : ""}">${cells.slice(at, end).map((cell, k) => `<div class="dc-row">${cell.html}</div>`).join("")}<svg class="dc-slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="100" x2="100" y2="0" vector-effect="non-scaling-stroke"/></svg></li>`;
           at = end;
         }
         return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;

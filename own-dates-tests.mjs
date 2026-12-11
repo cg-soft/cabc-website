@@ -393,7 +393,7 @@ test("Dance card print plans pages by font size and lists every date, with partn
   model.state.calendar.wildcards.push({ id: 4, name: "-Unavailable-", type: "unavailable", schedule: [] });
   model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: 4, partnerName: "-Unavailable-", date: "2027-01-11", time: "11:30" };
   const hatched = model.dancecardPrintHtml();
-  assert.match(hatched, /<li class="dc-run"><div class="dc-row"><span class="dc-date">Jan 11<\/span><span class="dc-struck"><\/span><\/div><\/li>/);
+  assert.match(hatched, /<li class="dc-run"><div class="dc-row"><span class="dc-date">Jan 11<\/span><span class="dc-struck"><\/span><\/div><svg class="dc-slash"/);
   model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: null, partnerName: null, date: "2027-01-11", time: "11:30" };
   const html = model.dancecardPrintHtml();
   assert.match(html, /Dancecard for 2026/); assert.match(html, /Dancecard for 2027/);
