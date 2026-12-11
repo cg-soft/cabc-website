@@ -108,7 +108,7 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, resetToDefault, location, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
@@ -414,4 +414,13 @@ test("Dance card print plans pages by font size and lists every date, with partn
   assert.match(standbyHtml, /<span class="dc-date">Dec 28<\/span><span class="dc-blank">Monday · Pairs<\/span>/);
   delete model.state.calendar.upcomingGames;
   assert.equal(model.dancecardPrintHtml(), "");
+});
+
+test("the club logo resets to the plain Calendar and forgets temporary choices", () => {
+  const model = browserModel(); model.location.hash = "#about";
+  Object.assign(model.state, { showWildcard: "open", selected: "2026-12-28", month: "2026-12", actingMemberId: 12, partnerPrefill: 5, openPartnerId: 5, gameTypeFilter: "stac" });
+  model.resetToDefault();
+  assert.equal(model.state.showWildcard, null); assert.equal(model.state.selected, null); assert.equal(model.state.month, null);
+  assert.equal(model.state.actingMemberId, null); assert.equal(model.state.partnerPrefill, null); assert.equal(model.state.openPartnerId, null);
+  assert.equal(model.state.gameTypeFilter, "all"); assert.equal(model.state.calendar, null);
 });

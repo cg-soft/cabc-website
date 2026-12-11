@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+ad6e070aafde";
+  const FRONTEND_VERSION = "1.0.1+4a31f5152f4b";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "Clicking the club logo returns to the Calendar and clears any Acting for choice."],
     ["2026-12-10", "My Own Dates, Standby and Director views have a Print button."],
     ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
     ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
@@ -773,6 +774,19 @@
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
+  // The club logo is the "home" convention: signed in, it drops every temporary choice and returns to the plain Calendar.
+  function resetToDefault() {
+    if (state.schedulingPending) return;
+    if (!state.user) { if (location.hash === "#home" || !location.hash) route(); else location.hash = "#home"; return; }
+    state.showWildcard = null; state.selected = null; state.month = null; state.actingMemberId = null;
+    state.partnerPrefill = null; state.openPartnerId = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null;
+    if (location.hash === "#calendar") route(); else location.hash = "#calendar";
+  }
+  const clubLogo = document.querySelector(".floating-club-logo");
+  if (typeof clubLogo?.addEventListener === "function") {
+    clubLogo.addEventListener("click", resetToDefault);
+    clubLogo.addEventListener("keydown", event => { if (event.key === "Enter") resetToDefault(); });
+  }
   document.addEventListener("click", async (event) => {
     if (state.schedulingPending) { event.preventDefault(); return; }
     const date = event.target.closest("[data-date]");
