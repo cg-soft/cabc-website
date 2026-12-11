@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+6d8a29929cc8";
+  const FRONTEND_VERSION = "1.0.1+9608660dbf51";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -58,7 +58,7 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null; state.partnerPrefill = null; state.openPartnerId = null;
+    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null; state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
@@ -415,6 +415,7 @@
     if (heading) heading.hidden = state.showWildcard !== null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
+      if (state.showWildcard === "open") { drawOpenDates(); return; }
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
       return;
     }
@@ -462,7 +463,20 @@
     app.querySelector('[data-action="previous"]').disabled = state.calendar.months.indexOf(state.month) <= 0;
     app.querySelector('[data-action="next"]').disabled = state.calendar.months.indexOf(state.month) === state.calendar.months.length - 1;
   }
-  function scheduleTables(items, action, title, details) {
+  // Open Dates is two panes: the dates still to register, and the chosen date's dance card beside it (a second screen on phones).
+  function returnToOpenList() {
+    if (state.showWildcard !== "open" || state.openReturnY == null) return;
+    const y = state.openReturnY; state.openReturnY = null;
+    window.scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+  function drawOpenDates() {
+    const game = state.openDetail && state.calendar.games.find(g => g.date === state.openDetail);
+    if (!game) state.openDetail = null;
+    else state.selected = game.date;
+    const detail = game ? gameCard() : '<p class="muted">Select a date to see its dance card and register.</p>';
+    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="Dates to register" tabindex="-1">${openDatesPanel()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+  }
+  function scheduleTables(items, action, title, details, selectedDate = null) {
     const years = new Map();
     for (const item of [...items].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))) {
       const year = item.date.slice(0, 4);
@@ -472,7 +486,7 @@
     return [...years].map(([year, rows]) => `<table class="wildcard-schedule" aria-label="${esc(title)}, ${esc(year)}">
       <caption><h3>${esc(year)}</h3></caption><colgroup><col class="schedule-date-column"><col></colgroup>
       <thead class="schedule-column-headings"><tr><th scope="col">Date and time</th><th scope="col">Game and details</th></tr></thead>
-      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}">
+      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${g.date === selectedDate ? ' class="selected" aria-selected="true"' : ""}>
         <td><button type="button" class="schedule-date-button" aria-label="${esc(g.gameName || "Playing date")}, ${esc(dateLabel(g.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}, ${timeLabel(g.time)}"><span class="jump-date"><strong>${dateLabel(g.date, { month: "short", day: "numeric" })}</strong><span>${timeLabel(g.time)}</span></span></button></td>
         <td><div class="jump-copy"><strong>${esc(g.gameName || dateLabel(g.date, { weekday: "long" }))}</strong>${details(g)}</div></td>
       </tr>`).join("")}</tbody></table>`).join("");
@@ -503,7 +517,7 @@
     const taken = new Set(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => row.gameId));
     let items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && !taken.has(game.gameId));
     // Possible partners: active members who are also free on some of these dates.
-    let picker = "", note = "Select a date to open its dance card on the calendar and register. Dates you marked Unavailable or Standby count as registered.";
+    let picker = "", note = "Select a date to register. Dates you marked Unavailable or Standby count as registered.";
     if (Array.isArray(state.calendar.upcomingEntries)) {
       const busy = new Map();
       for (const row of state.calendar.upcomingEntries) { if (!busy.has(row.memberId)) busy.set(row.memberId, new Set()); busy.get(row.memberId).add(row.gameId); }
@@ -516,7 +530,7 @@
       const partner = options.find(o => o.member.id === state.openPartnerId);
       if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
     }
-    return `${heading}${picker}${items.length ? scheduleTables(items, "own-date-jump", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+    return `${heading}${picker}${items.length ? scheduleTables(items, "open-date-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.openDetail) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
       <p class="small-note">${note}</p>`;
   }
   // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
@@ -668,6 +682,10 @@
       const panel = wildcardPanel();
       if (panel) return panel;
     }
+    return gameCard();
+  }
+  // The dance card of the selected date: its game, registration controls and registered pairs.
+  function gameCard() {
     const { games, entries, members, today } = state.calendar;
     const game = games.find(g => g.date === state.selected);
     if (!game) return '<p class="muted">Select a playing date to see its dance card.</p>';
@@ -809,6 +827,7 @@
     const view = select.value;
     if (view === "calendar" || view === "own" || view === "open" || view === "types" || /^w\d+$/.test(view)) {
       state.showWildcard = view === "own" || view === "open" || view === "types" ? view : view === "calendar" ? null : Number(view.slice(1));
+      state.openDetail = null; state.openReturnY = null;
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
@@ -817,7 +836,7 @@
     if (state.schedulingPending) return;
     if (!state.user) { if (location.hash === "#home" || !location.hash) route(); else location.hash = "#home"; return; }
     state.showWildcard = null; state.selected = null; state.month = null; state.actingMemberId = null;
-    state.partnerPrefill = null; state.openPartnerId = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null;
+    state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null;
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
   const clubLogo = document.querySelector(".floating-club-logo");
@@ -936,6 +955,19 @@
         if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
         state.actingMemberId = null;
         state.generation++; drawCalendar(); return;
+      }
+      if (action === "open-date-select") {
+        const jump = control.dataset.jump;
+        state.partnerPrefill = state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+        state.openDetail = jump; state.selected = jump;
+        // On phones, remember the place in the list so registering returns to it.
+        if (matchMedia("(max-width: 800px)").matches) state.openReturnY = window.scrollY;
+        if (state.calendar.games.some(g => g.date === jump)) drawCalendar();
+        else { state.month = jump.slice(0, 7); await loadCalendar(); }
+        const panel = app.querySelector(".open-detail");
+        panel?.focus({ preventScroll: true });
+        if (matchMedia("(max-width: 800px)").matches) panel?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+        return;
       }
       if (action === "wildcard-jump" || action === "own-date-jump") {
         const jump = control.dataset.jump;
@@ -1062,6 +1094,7 @@
           throw new Error("Choose a partner, or leave your existing registration as it is.");
         await api(`/games/${form.dataset.game}/entry`, "POST", { partnerId: fields.partner ? Number(fields.partner) : null, ...schedulingFields(form.dataset.game) });
         await loadCalendar();
+        returnToOpenList();
         if (actingName) toast(`Registration saved for ${actingName}.`);
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "guest") toast("You’re playing with a guest.");
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "standby") toast("You’re on standby for this game.");
@@ -1069,7 +1102,7 @@
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "director") toast("You’re assigned to direct this game.");
         else toast(fields.partner ? "Partnership registered for both players." : "You’re registered and looking for a partner.");
       }
-      if (form.id === "cancel-form") { await api(`/games/${form.dataset.game}/entry`, "DELETE", schedulingFields(form.dataset.game)); dialog.close(); await loadCalendar(); toast(actingName ? `Registration cancelled for ${actingName}.` : "Your registration has been cancelled."); }
+      if (form.id === "cancel-form") { await api(`/games/${form.dataset.game}/entry`, "DELETE", schedulingFields(form.dataset.game)); dialog.close(); await loadCalendar(); returnToOpenList(); toast(actingName ? `Registration cancelled for ${actingName}.` : "Your registration has been cancelled."); }
       if (form.id === "team-form") {
         const [pairMemberId, pairPartnerId] = fields.pair.split(":").map(Number);
         await api(`/games/${form.dataset.game}/team`, "POST", { pairMemberId, pairPartnerId, ownPartnerId: Number(form.dataset.ownPartner), ...schedulingFields(form.dataset.game) });
@@ -1090,7 +1123,9 @@
         const fromTypes = state.editFromTypes; state.editFromTypes = false;
         dialog.close();
         // Edited from the Game Types list: stay on that list rather than jumping to the calendar.
-        if (!fromTypes) {
+        if (state.showWildcard === "open") {
+          if (deleting) state.openDetail = state.selected = null;
+        } else if (!fromTypes) {
           state.showWildcard = null;
           if (!deleting) { state.month = result.date.slice(0, 7); state.selected = result.date; }
           else state.selected = null;

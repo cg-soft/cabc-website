@@ -295,6 +295,8 @@ input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;borde
 .wildcard-schedule td{padding:var(--space-3) var(--space-2);border-bottom:1px solid var(--line);vertical-align:top}
 .wildcard-schedule tbody tr{cursor:pointer}
 .wildcard-schedule tbody tr:hover,.wildcard-schedule tbody tr:focus-within{background:var(--tint)}
+.wildcard-schedule tbody tr.selected{background:var(--tint);box-shadow:inset 3px 0 0 var(--green,#1f4a3d)}
+.open-layout>.open-list{max-width:none}
 .schedule-date-button{width:100%;display:flex;align-items:flex-start;text-align:left;padding:0;border:0;border-radius:0;background:transparent}
 .schedule-date-button:hover{background:transparent}
 .jump-date{width:max-content;min-width:64px;flex-shrink:0;display:flex;flex-direction:column;line-height:1.2}
@@ -333,6 +335,8 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .login-photo{min-height:520px}
 }
 @media(max-width:800px){
+  .open-layout:not(.has-detail)>.open-detail{display:none}
+  .open-layout{gap:var(--space-5)}
   .calendar-layout{grid-template-columns:1fr;gap:var(--space-8)}
   .dance-card{max-width:none}
   .login-layout{grid-template-columns:1fr;max-width:500px;padding:0 var(--space-6);margin:var(--space-8) auto}

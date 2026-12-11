@@ -288,7 +288,7 @@ test("Open Dates lists upcoming games the member has no entry for, and refuses a
   const html = model.openDatesPanel();
   assert.match(html, /Open &lt;one&gt;/); assert.match(html, /Open team/); assert.match(html, /Team event · STaC/);
   assert.doesNotMatch(html, /Registered today|Standby counts/);
-  assert.equal((html.match(/data-action="own-date-jump"/g) || []).length, 2);
+  assert.equal((html.match(/data-action="open-date-select"/g) || []).length, 2);
   assert.match(html, /<h3>2026<\/h3>[\s\S]*<h3>2027<\/h3>/);
   model.state.calendar.upcomingGames = model.state.calendar.upcomingGames.filter(g => g.gameId === 1 || g.gameId === 3);
   assert.match(model.openDatesPanel(), /registered for every upcoming date/);
@@ -345,7 +345,7 @@ test("Open Dates offers possible partners with dates in common and filters to th
   assert.ok(html.indexOf("Cara") < html.indexOf("Bob"));
   model.handlers.change({ target: { value: "13", closest: selector => selector.includes("data-open-partner") ? {} : null } });
   html = model.openDatesPanel();
-  assert.equal((html.match(/data-action="own-date-jump"/g) || []).length, 2);
+  assert.equal((html.match(/data-action="open-date-select"/g) || []).length, 2);
   assert.match(html, /<option value="13" selected>/); assert.match(html, /G7/); assert.match(html, /G8/); assert.doesNotMatch(html, /G6/);
   delete model.state.calendar.upcomingEntries;
   assert.doesNotMatch(model.openDatesPanel(), /Possible partner/);
