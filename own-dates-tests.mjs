@@ -108,7 +108,7 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
@@ -362,4 +362,41 @@ test("registration pane pre-selects the partner chosen in Open Dates for that da
   assert.match(model.danceCard(), /<option value="12">Bob<\/option>/);
   model.state.partnerPrefill = { date: "2030-01-01", memberId: 13 };
   assert.doesNotMatch(model.danceCard(), /selected>/);
+});
+
+test("Dance card print plans pages by font size and lists every date, with partners and grey blanks", () => {
+  const model = browserModel();
+  const games = n => Array.from({ length: n }, (_, i) => ({ gameId: 100 + i, date: `2027-${String(1 + Math.floor(i / 5)).padStart(2, "0")}-${String(1 + (i % 5) * 5).padStart(2, "0")}`, time: "11:30", gameName: i % 5 === 0 ? "Club <Day>" : "", eventType: "pairs" }));
+  const small = model.planDancecard(games(30));
+  assert.equal(small.pages.length, 1); assert.equal(small.pages[0].length, 30); assert.ok(small.size <= 14 && small.size >= 10);
+  const large = model.planDancecard(games(120));
+  assert.ok(large.pages.length >= 2); assert.equal(large.pages.flat().length, 120);
+  assert.ok(large.size >= 10 && large.size <= 14);
+  const counts = large.pages.map(page => page.length);
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 20, `pages roughly even: ${counts}`);
+  for (const page of large.pages) assert.equal(new Set(page.map(g => g.date.slice(0, 7))).size > 0, true);
+  const month = page => new Set(page.map(g => g.date.slice(0, 7)));
+  for (let i = 1; i < large.pages.length; i++) for (const m of month(large.pages[i])) assert.ok(!month(large.pages[i - 1]).has(m), "months stay together");
+  assert.equal(JSON.stringify(model.planDancecard([]).pages), "[[]]");
+  model.state.calendar.members = [{ id: 1, name: "Alice", active: 1 }, { id: 12, name: "Bob <B>", active: 1 }];
+  model.state.calendar.today = "2026-12-20";
+  model.state.calendar.upcomingGames = [
+    { gameId: 1, date: "2026-12-14", time: "11:30", gameName: "Past", eventType: "pairs" },
+    { gameId: 6, date: "2026-12-28", time: "11:30", gameName: "Monday", eventType: "pairs" },
+    { gameId: 7, date: "2027-01-04", time: "11:30", gameName: "", eventType: "teams", acbl_game_type: "stac" },
+    { gameId: 8, date: "2027-01-11", time: "11:30", gameName: "Open <one>", eventType: "pairs" }
+  ];
+  model.state.calendar.memberAssignments = [
+    { gameId: 6, memberId: 1, partnerId: 12, partnerName: "Bob <B>", date: "2026-12-28", time: "11:30" },
+    { gameId: 8, memberId: 1, partnerId: null, partnerName: null, date: "2027-01-11", time: "11:30" }
+  ];
+  const html = model.dancecardPrintHtml();
+  assert.match(html, /Dancecard for 2026/); assert.match(html, /Dancecard for 2027/);
+  assert.match(html, /<span class="dc-date">Dec 28<\/span><span class="dc-partner">Bob &lt;B&gt;<\/span>/);
+  assert.match(html, /<span class="dc-date">Jan 4<\/span><span class="dc-blank">Monday · Team event · STaC<\/span>/);
+  assert.match(html, /<span class="dc-blank">Open &lt;one&gt; · Pairs<\/span>/);
+  assert.doesNotMatch(html, /Past/);
+  assert.equal((html.match(/dc-month-start/g) || []).length, 2);
+  delete model.state.calendar.upcomingGames;
+  assert.equal(model.dancecardPrintHtml(), "");
 });

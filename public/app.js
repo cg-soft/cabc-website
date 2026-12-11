@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+b1cb47d203e0";
+  const FRONTEND_VERSION = "1.0.1+ae68cd37fb29";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-10", "My Own Dates has a Print button for a two-column dance card of all upcoming dates."],
     ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
     ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
     ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
@@ -523,9 +524,75 @@
     return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Games by ACBL type", detail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
       <p class="small-note">Select a date to open its dance card on the calendar. Change a game's type with Edit on its dance card.</p>`;
   }
+  // Printable dance card: every upcoming date of a year, one line each, in two columns.
+  const DANCECARD = { maxPt: 14, minPt: 10, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
+  // Splits a year's dates over as few pages as keep the font readable, and returns the largest font that fits.
+  function planDancecard(items) {
+    if (!items.length) return { pages: [[]], size: DANCECARD.maxPt };
+    const months = [];
+    for (const item of items) {
+      const key = item.date.slice(0, 7);
+      if (!months.length || months[months.length - 1].key !== key) months.push({ key, items: [] });
+      months[months.length - 1].items.push(item);
+    }
+    const units = group => group.items.length + DANCECARD.monthGap;
+    const total = months.reduce((sum, group) => sum + units(group), 0);
+    const sizeFor = pages => Math.min(DANCECARD.maxPt, DANCECARD.usablePt / ((total / pages / 2 + 1.5) * DANCECARD.lineHeight));
+    let pages = 1;
+    while (pages < months.length && sizeFor(pages) < DANCECARD.minPt) pages++;
+    // Cut after whole months, as close to an even share per page as possible.
+    const result = [[]]; let carried = 0;
+    for (const group of months) {
+      const target = total * result.length / pages;
+      if (result.length < pages && result[result.length - 1].length && Math.abs(carried - target) < Math.abs(carried + units(group) - target)) result.push([]);
+      result[result.length - 1].push(...group.items); carried += units(group);
+    }
+    const heaviest = Math.max(...result.map(page => page.length + DANCECARD.monthGap * new Set(page.map(item => item.date.slice(0, 7))).size));
+    const size = Math.min(DANCECARD.maxPt, DANCECARD.usablePt / ((heaviest / 2 + 1.5) * DANCECARD.lineHeight));
+    return { pages: result, size: Math.round(size * 10) / 10 };
+  }
+  const dancecardPartnerWords = { guest: "Guest", standby: "Standby", unavailable: "Unavailable", director: "Director" };
+  function dancecardPrintHtml() {
+    const member = schedulingMember();
+    if (!Array.isArray(state.calendar?.upcomingGames) || !Array.isArray(state.calendar?.memberAssignments)) return "";
+    const own = new Map(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => [row.gameId, row]));
+    const years = new Map();
+    for (const game of state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today)) {
+      const year = game.date.slice(0, 4);
+      if (!years.has(year)) years.set(year, []);
+      years.get(year).push(game);
+    }
+    return [...years].map(([year, games]) => {
+      const { pages, size } = planDancecard(games);
+      return pages.map((page, index) => {
+        let month = null;
+        const rows = page.map(game => {
+          const row = own.get(game.gameId), start = game.date.slice(0, 7) !== month; month = game.date.slice(0, 7);
+          const wildcard = row?.partnerId ? partnerWildcardType(row.partnerId) : null;
+          const partner = row?.partnerId ? (wildcard ? dancecardPartnerWords[wildcard] : row.partnerName) : "";
+          // No partner yet: the game itself, in light grey, to be written over by hand.
+          const what = partner ? `<span class="dc-partner">${esc(partner)}</span>`
+            : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`;
+          return `<li class="dc-row${start ? " dc-month-start" : ""}"><span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}</li>`;
+        }).join("");
+        return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">Dancecard for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;
+      }).join("");
+    }).join("");
+  }
+  function printDancecard() {
+    document.querySelector(".dancecard-print")?.remove();
+    const sheet = document.createElement("div");
+    sheet.className = "dancecard-print"; sheet.innerHTML = dancecardPrintHtml();
+    // The page policy blocks inline style attributes, so the fitted font size is applied through the style object.
+    for (const page of sheet.querySelectorAll(".dc-page")) page.style.setProperty("--dc-size", `${page.dataset.size}pt`);
+    document.body.append(sheet); document.body.classList.add("printing-dancecard");
+    addEventListener("afterprint", () => { document.body.classList.remove("printing-dancecard"); sheet.remove(); }, { once: true });
+    print();
+  }
   function ownDatesPanel() {
     const member = schedulingMember();
-    const heading = `<div class="dance-date-header"><div><h2>Your schedule</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div></div>`;
+    const printable = Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
+    const heading = `<div class="dance-date-header"><div><h2>Your schedule</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>`;
     // Never mistake an older backend's month-only data for a complete schedule.
     if (!Array.isArray(state.calendar.memberAssignments))
       return `${heading}<p class="empty-copy" role="status">The complete schedule is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
@@ -762,7 +829,8 @@
         } finally { control.textContent = "Export my games"; }
         return;
       }
-      if (action === "print-roster") { window.print(); return; }
+      if (action === "print-roster") { document.body.classList.remove("printing-dancecard"); window.print(); return; }
+      if (action === "print-dancecard") { printDancecard(); return; }
       if (["previous", "next", "today", "retry"].includes(action)) {
         if (action === "today") { state.month = null; state.selected = null; }
         if (action === "previous" || action === "next") {
