@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+3b2cea146b90";
+  const FRONTEND_VERSION = "1.0.1+16e4554481a6";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -573,7 +573,7 @@
       const { pages, size } = planDancecard(games);
       return pages.map((page, index) => {
         let month = null;
-        const rows = page.map(game => {
+        const cells = page.map(game => {
           const row = own.get(game.gameId), start = game.date.slice(0, 7) !== month; month = game.date.slice(0, 7);
           const wildcard = row?.partnerId ? partnerWildcardType(row.partnerId) : null;
           const partner = row?.partnerId ? (wildcard ? dancecardPartnerWords[wildcard] : row.partnerName) : "";
@@ -582,8 +582,17 @@
             : wildcard === "unavailable" ? `<span class="dc-struck"></span>`
             : partner ? `<span class="dc-partner">${esc(partner)}</span>`
             : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`;
-          return `<li class="dc-row${start ? " dc-month-start" : ""}"><span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}</li>`;
-        }).join("");
+          return { struck: wildcard === "unavailable" && !wildcardCard, start, html: `<span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}` };
+        });
+        // Consecutive Unavailable dates share one wrapper, so a single diagonal runs unbroken across all of them.
+        // Runs are capped so the wrapper, which cannot split across columns, stays small enough to balance them.
+        let rows = "";
+        for (let at = 0; at < cells.length;) {
+          if (!cells[at].struck) { rows += `<li class="dc-row${cells[at].start ? " dc-month-start" : ""}">${cells[at].html}</li>`; at++; continue; }
+          let end = at; while (end < cells.length && end - at < 8 && cells[end].struck) end++;
+          rows += `<li class="dc-run${cells[at].start ? " dc-month-start" : ""}">${cells.slice(at, end).map((cell, k) => `<div class="dc-row${k && cell.start ? " dc-month-start" : ""}">${cell.html}</div>`).join("")}</li>`;
+          at = end;
+        }
         return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;
       }).join("");
     }).join("");
