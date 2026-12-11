@@ -312,7 +312,7 @@ test("Game Types lists upcoming games by ACBL type for administrators only", () 
   ];
   let html = model.gameTypesPanel();
   assert.match(html, /<option value="all" selected>All types/); assert.match(html, /Plain/); assert.match(html, /Club Game/); assert.doesNotMatch(html, />Past</);
-  assert.match(html, /data-action="game-type-edit"/); assert.doesNotMatch(html, /own-date-jump/);
+  assert.match(html, /data-action="game-type-select"/); assert.doesNotMatch(html, /own-date-jump/);
   model.state.gameTypeFilter = "stac";
   html = model.gameTypesPanel();
   assert.match(html, /<option value="stac" selected>STaC/); assert.match(html, /Big &lt;one&gt;/); assert.match(html, /Team event · STaC/); assert.doesNotMatch(html, /Plain/);

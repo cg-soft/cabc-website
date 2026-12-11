@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+9608660dbf51";
+  const FRONTEND_VERSION = "1.0.1+e4ece7a90853";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -415,7 +415,7 @@
     if (heading) heading.hidden = state.showWildcard !== null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
-      if (state.showWildcard === "open") { drawOpenDates(); return; }
+      if (state.showWildcard === "open" || state.showWildcard === "types") { drawTwoPane(); return; }
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
       return;
     }
@@ -465,16 +465,18 @@
   }
   // Open Dates is two panes: the dates still to register, and the chosen date's dance card beside it (a second screen on phones).
   function returnToOpenList() {
-    if (state.showWildcard !== "open" || state.openReturnY == null) return;
+    if (!["open", "types"].includes(state.showWildcard) || state.openReturnY == null) return;
     const y = state.openReturnY; state.openReturnY = null;
     window.scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
-  function drawOpenDates() {
+  function drawTwoPane() {
+    const open = state.showWildcard === "open";
     const game = state.openDetail && state.calendar.games.find(g => g.date === state.openDetail);
+    if (!game || (state.inlineEdit && state.inlineEdit.date !== state.openDetail)) state.inlineEdit = null;
     if (!game) state.openDetail = null;
     else state.selected = game.date;
-    const detail = game ? gameCard() : '<p class="muted">Select a date to see its dance card and register.</p>';
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="Dates to register" tabindex="-1">${openDatesPanel()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+    const detail = game ? (!open && state.inlineEdit?.date === game.date ? state.inlineEdit.html : gameCard()) : '<p class="muted">Select a date to see its dance card and register.</p>';
+    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${open ? "Dates to register" : "Games by ACBL type"}" tabindex="-1">${open ? openDatesPanel() : gameTypesPanel()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
   }
   function scheduleTables(items, action, title, details, selectedDate = null) {
     const years = new Map();
@@ -542,8 +544,8 @@
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
     const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
-    return `${heading}${items.length ? scheduleTables(items, "game-type-edit", "Games by ACBL type", detail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
-      <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
+    return `${heading}${items.length ? scheduleTables(items, "game-type-select", "Games by ACBL type", detail, state.openDetail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
+      <p class="small-note">Select a date to see its dance card, edit the game or change its ACBL game type.</p>`;
   }
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
   const DANCECARD = { maxPt: 14, minPt: 10, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
@@ -793,7 +795,15 @@
       openDialog("Delete this game?", `${summary}<p>This permanently deletes this game and all its registrations and teams. Member accounts and other games will not change. This cannot be undone.</p><p class="small-note">Previously imported calendar files will not update automatically.</p><form id="delete-game-form" ${attrs}><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Delete game</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
       dialog.querySelector('#delete-game-form [data-action="close-dialog"]').focus();
     } else {
-      openDialog("Edit game", `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`);
+      // Game Types edits in its detail pane; every other view keeps the dialog.
+      const inline = state.showWildcard === "types" && !date;
+      const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
+      if (!inline) { openDialog("Edit game", form); return; }
+      state.inlineEdit = { date: game.date, html: `${button("‹ Back to game", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
+      drawCalendar();
+      const panel = app.querySelector(".open-detail");
+      panel?.querySelector('[name="name"]')?.focus({ preventScroll: true });
+      if (matchMedia("(max-width: 800px)").matches) panel?.scrollIntoView({ behavior: "instant", block: "start" });
     }
   }
   async function enter(result) {
@@ -827,7 +837,7 @@
     const view = select.value;
     if (view === "calendar" || view === "own" || view === "open" || view === "types" || /^w\d+$/.test(view)) {
       state.showWildcard = view === "own" || view === "open" || view === "types" ? view : view === "calendar" ? null : Number(view.slice(1));
-      state.openDetail = null; state.openReturnY = null;
+      state.openDetail = null; state.openReturnY = null; state.inlineEdit = null;
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
@@ -836,7 +846,7 @@
     if (state.schedulingPending) return;
     if (!state.user) { if (location.hash === "#home" || !location.hash) route(); else location.hash = "#home"; return; }
     state.showWildcard = null; state.selected = null; state.month = null; state.actingMemberId = null;
-    state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null;
+    state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null; state.inlineEdit = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null;
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
   const clubLogo = document.querySelector(".floating-club-logo");
@@ -931,12 +941,6 @@
         await loadCalendar(); return;
       }
       if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
-      if (action === "game-type-edit") {
-        if (state.user?.role !== "admin" || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
-        control.disabled = true;
-        try { await manageGame("edit-game", control.dataset.jump); } finally { if (control.isConnected) control.disabled = false; }
-        return;
-      }
       if (action === "delete-from-edit") {
         // Hand over to the usual confirmation: same game, same place to return to afterwards.
         if (dialog.dataset.gamePending === "true") return;
@@ -956,10 +960,11 @@
         state.actingMemberId = null;
         state.generation++; drawCalendar(); return;
       }
-      if (action === "open-date-select") {
+      if (action === "edit-cancel") { state.inlineEdit = null; drawCalendar(); return; }
+      if (action === "open-date-select" || action === "game-type-select") {
         const jump = control.dataset.jump;
-        state.partnerPrefill = state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
-        state.openDetail = jump; state.selected = jump;
+        state.partnerPrefill = action === "open-date-select" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+        state.openDetail = jump; state.selected = jump; state.inlineEdit = null;
         // On phones, remember the place in the list so registering returns to it.
         if (matchMedia("(max-width: 800px)").matches) state.openReturnY = window.scrollY;
         if (state.calendar.games.some(g => g.date === jump)) drawCalendar();
@@ -1120,11 +1125,13 @@
         submit.textContent = deleting ? "Deleting…" : "Saving…";
         const result = await api(`/games/${form.dataset.game}/manage`, deleting ? "DELETE" : "PATCH",
           { ...fields, revision: form.dataset.revision, ...(deleting ? { confirm: true } : {}) });
-        const fromTypes = state.editFromTypes; state.editFromTypes = false;
-        dialog.close();
+        const fromTypes = state.editFromTypes; state.editFromTypes = false; state.inlineEdit = null;
+        if (dialog.open) dialog.close();
         // Edited from the Game Types list: stay on that list rather than jumping to the calendar.
-        if (state.showWildcard === "open") {
+        if (state.showWildcard === "open" || state.showWildcard === "types") {
+          // Stay in the two-pane view; the pane follows the game if its date changed.
           if (deleting) state.openDetail = state.selected = null;
+          else { state.month = result.date.slice(0, 7); state.openDetail = state.selected = result.date; }
         } else if (!fromTypes) {
           state.showWildcard = null;
           if (!deleting) { state.month = result.date.slice(0, 7); state.selected = result.date; }
