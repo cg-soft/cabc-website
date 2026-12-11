@@ -298,6 +298,7 @@ input,select{display:block;width:100%;min-width:0;border:1px solid #bcc5ba;borde
 .wildcard-schedule tbody tr.selected{background:var(--tint);box-shadow:inset 3px 0 0 var(--green,#1f4a3d)}
 .open-layout>.open-list{max-width:none}
 .back-link{padding:0;border:0;background:transparent;color:var(--green);font-weight:700;margin-bottom:var(--space-4)}
+@media(min-width:801px){.back-link{display:none}}
 .back-link:hover{background:transparent;text-decoration:underline}
 .schedule-date-button{width:100%;display:flex;align-items:flex-start;text-align:left;padding:0;border:0;border-radius:0;background:transparent}
 .schedule-date-button:hover{background:transparent}

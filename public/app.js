@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+e4ece7a90853";
+  const FRONTEND_VERSION = "1.0.1+dd8cb0e00fe1";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -475,7 +475,7 @@
     if (!game || (state.inlineEdit && state.inlineEdit.date !== state.openDetail)) state.inlineEdit = null;
     if (!game) state.openDetail = null;
     else state.selected = game.date;
-    const detail = game ? (!open && state.inlineEdit?.date === game.date ? state.inlineEdit.html : gameCard()) : '<p class="muted">Select a date to see its dance card and register.</p>';
+    const detail = game ? (open ? gameCard() : state.inlineEdit?.date === game.date ? state.inlineEdit.html : '<p class="muted" role="status">Loading the game…</p>') : '<p class="muted">Select a date to see its dance card and register.</p>';
     document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${open ? "Dates to register" : "Games by ACBL type"}" tabindex="-1">${open ? openDatesPanel() : gameTypesPanel()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
   }
   function scheduleTables(items, action, title, details, selectedDate = null) {
@@ -545,7 +545,7 @@
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
     const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
     return `${heading}${items.length ? scheduleTables(items, "game-type-select", "Games by ACBL type", detail, state.openDetail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
-      <p class="small-note">Select a date to see its dance card, edit the game or change its ACBL game type.</p>`;
+      <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
   const DANCECARD = { maxPt: 14, minPt: 10, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
@@ -799,7 +799,7 @@
       const inline = state.showWildcard === "types" && !date;
       const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
       if (!inline) { openDialog("Edit game", form); return; }
-      state.inlineEdit = { date: game.date, html: `${button("‹ Back to game", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
+      state.inlineEdit = { date: game.date, html: `${button("‹ Back to list", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
       drawCalendar();
       const panel = app.querySelector(".open-detail");
       panel?.querySelector('[name="name"]')?.focus({ preventScroll: true });
@@ -960,7 +960,7 @@
         state.actingMemberId = null;
         state.generation++; drawCalendar(); return;
       }
-      if (action === "edit-cancel") { state.inlineEdit = null; drawCalendar(); return; }
+      if (action === "edit-cancel") { state.inlineEdit = state.openDetail = null; drawCalendar(); return; }
       if (action === "open-date-select" || action === "game-type-select") {
         const jump = control.dataset.jump;
         state.partnerPrefill = action === "open-date-select" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
@@ -969,6 +969,11 @@
         if (matchMedia("(max-width: 800px)").matches) state.openReturnY = window.scrollY;
         if (state.calendar.games.some(g => g.date === jump)) drawCalendar();
         else { state.month = jump.slice(0, 7); await loadCalendar(); }
+        if (action === "game-type-select") {
+          if (state.user?.role !== "admin") return;
+          await manageGame("edit-game");
+          return;
+        }
         const panel = app.querySelector(".open-detail");
         panel?.focus({ preventScroll: true });
         if (matchMedia("(max-width: 800px)").matches) panel?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
@@ -1138,6 +1143,7 @@
           else state.selected = null;
         }
         await loadCalendar();
+        if (!deleting && state.showWildcard === "types") await manageGame("edit-game");
         toast(deleting ? "Game deleted, including its registrations and teams." : "Game saved. Registrations and teams have been preserved.");
       }
       if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
