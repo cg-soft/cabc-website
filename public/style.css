@@ -530,3 +530,4 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .dc-slash line{stroke:#777;stroke-width:.6pt}
   .dc-rows>:first-child{margin-top:0}
 }
+.dialog-danger{margin:var(--space-4) 0 0;text-align:center}
