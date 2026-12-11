@@ -407,6 +407,10 @@ test("Dance card print plans pages by font size and lists every date, with partn
   model.state.calendar.memberAssignments.splice(1, 1);
   const runs = model.dancecardPrintHtml().match(/<li class="dc-run[^>]*>(.*?)<\/li>/g);
   assert.equal(runs.length, 2); assert.equal((runs[0].match(/dc-row/g) || []).length, 2); assert.equal((runs[1].match(/dc-row/g) || []).length, 1);
+  model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: 4, partnerName: "-Unavailable-", date: "2027-01-11", time: "11:30" };
+  assert.doesNotMatch(model.dancecardPrintHtml(null, "all"), /dc-slash|dc-struck/);
+  assert.match(model.dancecardPrintHtml(), /dc-slash/);
+  model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: null, partnerName: null, date: "2027-01-11", time: "11:30" };
   const typed = model.dancecardPrintHtml(null, "stac");
   assert.match(typed, /STaC games for 2027/); assert.doesNotMatch(typed, /Dec 28|Jan 11/);
   assert.match(typed, /<span class="dc-date">Jan 4<\/span><span class="dc-partner"><span class="dc-desc">Team event · STaC<\/span><\/span>/);

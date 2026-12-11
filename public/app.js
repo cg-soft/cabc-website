@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+c4a4ae68543f";
+  const FRONTEND_VERSION = "1.0.1+6240196c8709";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -607,7 +607,7 @@
             : wildcard === "unavailable" ? `<span class="dc-struck"></span>`
             : partner ? `<span class="dc-partner">${esc(partner)}</span>`
             : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`;
-          return { struck: wildcard === "unavailable" && !wildcardCard, start, html: `<span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}` };
+          return { struck: wildcard === "unavailable" && !wildcardCard && !typeFilter, start, html: `<span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}` };
         });
         // Consecutive Unavailable dates in one month share one wrapper, so a single diagonal runs unbroken across all of them.
         // Runs are capped so the wrapper, which cannot split across columns, stays small enough to balance them.
