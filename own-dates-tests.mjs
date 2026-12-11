@@ -390,6 +390,11 @@ test("Dance card print plans pages by font size and lists every date, with partn
     { gameId: 6, memberId: 1, partnerId: 12, partnerName: "Bob <B>", date: "2026-12-28", time: "11:30" },
     { gameId: 8, memberId: 1, partnerId: null, partnerName: null, date: "2027-01-11", time: "11:30" }
   ];
+  model.state.calendar.wildcards.push({ id: 4, name: "-Unavailable-", type: "unavailable", schedule: [] });
+  model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: 4, partnerName: "-Unavailable-", date: "2027-01-11", time: "11:30" };
+  const hatched = model.dancecardPrintHtml();
+  assert.match(hatched, /<span class="dc-date">Jan 11<\/span><span class="dc-struck"><\/span>/);
+  model.state.calendar.memberAssignments[1] = { gameId: 8, memberId: 1, partnerId: null, partnerName: null, date: "2027-01-11", time: "11:30" };
   const html = model.dancecardPrintHtml();
   assert.match(html, /Dancecard for 2026/); assert.match(html, /Dancecard for 2027/);
   assert.match(html, /<span class="dc-date">Dec 28<\/span><span class="dc-partner">Bob &lt;B&gt;<\/span>/);
@@ -397,6 +402,11 @@ test("Dance card print plans pages by font size and lists every date, with partn
   assert.match(html, /<span class="dc-blank">Open &lt;one&gt; · Pairs<\/span>/);
   assert.doesNotMatch(html, /Past/);
   assert.equal((html.match(/dc-month-start/g) || []).length, 2);
+  const standby = { id: 3, name: "-Standby-", type: "standby", schedule: [{ gameId: 7, memberName: "Cy <C>" }, { gameId: 7, memberName: "Di" }] };
+  const standbyHtml = model.dancecardPrintHtml(standby);
+  assert.match(standbyHtml, /Standby Schedule for 2027/);
+  assert.match(standbyHtml, /<span class="dc-date">Jan 4<\/span><span class="dc-partner">Cy &lt;C&gt;, Di<\/span>/);
+  assert.match(standbyHtml, /<span class="dc-date">Dec 28<\/span><span class="dc-blank">Monday · Pairs<\/span>/);
   delete model.state.calendar.upcomingGames;
   assert.equal(model.dancecardPrintHtml(), "");
 });

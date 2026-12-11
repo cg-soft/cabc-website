@@ -519,4 +519,5 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .dc-row:first-child{margin-top:0}
   .dc-date{font-weight:600;border-right:.5pt solid #888}
   .dc-blank{color:#a8a8a8}
+  .dc-struck{background:linear-gradient(to bottom right,transparent calc(50% - .4pt),#777 calc(50% - .4pt),#777 calc(50% + .4pt),transparent calc(50% + .4pt));-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

@@ -1,10 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+ae68cd37fb29";
+  const FRONTEND_VERSION = "1.0.1+3b2cea146b90";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
-    ["2026-12-10", "My Own Dates has a Print button for a two-column dance card of all upcoming dates."],
+    ["2026-12-10", "My Own Dates, Standby and Director views have a Print button."],
     ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
     ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
     ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
@@ -482,8 +482,10 @@
       grouped.get(row.gameId).members.push(row.memberName);
     }
     const items = [...grouped.values()];
-    const title = { standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name;
-    return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div></div>
+    const title = wildcardScheduleTitle(wildcard);
+    // Only Standby and Director are one per game; Guest and Unavailable can repeat, so they have no sheet.
+    const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
+    return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
       ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
       <p class="small-note">Read-only view. Choose Calendar in the View menu to register or change a date.</p>`;
   }
@@ -552,10 +554,15 @@
     return { pages: result, size: Math.round(size * 10) / 10 };
   }
   const dancecardPartnerWords = { guest: "Guest", standby: "Standby", unavailable: "Unavailable", director: "Director" };
-  function dancecardPrintHtml() {
+  const wildcardScheduleTitle = wildcard => ({ standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name);
+  // Without a wildcard: the signed-in (or selected) member's own card. With one: who is on that wildcard on each date.
+  function dancecardPrintHtml(wildcardCard = null) {
     const member = schedulingMember();
     if (!Array.isArray(state.calendar?.upcomingGames) || !Array.isArray(state.calendar?.memberAssignments)) return "";
     const own = new Map(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => [row.gameId, row]));
+    const named = new Map();
+    for (const row of wildcardCard?.schedule || []) { if (!named.has(row.gameId)) named.set(row.gameId, []); named.get(row.gameId).push(row.memberName); }
+    const heading = wildcardCard ? wildcardScheduleTitle(wildcardCard) : "Dancecard";
     const years = new Map();
     for (const game of state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today)) {
       const year = game.date.slice(0, 4);
@@ -571,18 +578,20 @@
           const wildcard = row?.partnerId ? partnerWildcardType(row.partnerId) : null;
           const partner = row?.partnerId ? (wildcard ? dancecardPartnerWords[wildcard] : row.partnerName) : "";
           // No partner yet: the game itself, in light grey, to be written over by hand.
-          const what = partner ? `<span class="dc-partner">${esc(partner)}</span>`
+          const what = wildcardCard ? (named.has(game.gameId) ? `<span class="dc-partner">${esc(named.get(game.gameId).join(", "))}</span>` : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`)
+            : wildcard === "unavailable" ? `<span class="dc-struck"></span>`
+            : partner ? `<span class="dc-partner">${esc(partner)}</span>`
             : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`;
           return `<li class="dc-row${start ? " dc-month-start" : ""}"><span class="dc-date">${dateLabel(game.date, { month: "short", day: "numeric" })}</span>${what}</li>`;
         }).join("");
-        return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">Dancecard for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;
+        return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;
       }).join("");
     }).join("");
   }
-  function printDancecard() {
+  function printDancecard(wildcardCard = null) {
     document.querySelector(".dancecard-print")?.remove();
     const sheet = document.createElement("div");
-    sheet.className = "dancecard-print"; sheet.innerHTML = dancecardPrintHtml();
+    sheet.className = "dancecard-print"; sheet.innerHTML = dancecardPrintHtml(wildcardCard);
     // The page policy blocks inline style attributes, so the fitted font size is applied through the style object.
     for (const page of sheet.querySelectorAll(".dc-page")) page.style.setProperty("--dc-size", `${page.dataset.size}pt`);
     document.body.append(sheet); document.body.classList.add("printing-dancecard");
@@ -830,7 +839,7 @@
         return;
       }
       if (action === "print-roster") { document.body.classList.remove("printing-dancecard"); window.print(); return; }
-      if (action === "print-dancecard") { printDancecard(); return; }
+      if (action === "print-dancecard") { printDancecard(state.showWildcard ? wildcardById(state.showWildcard) : null); return; }
       if (["previous", "next", "today", "retry"].includes(action)) {
         if (action === "today") { state.month = null; state.selected = null; }
         if (action === "previous" || action === "next") {
