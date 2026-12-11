@@ -369,10 +369,10 @@ test("Dance card print plans pages by font size and lists every date, with partn
   const model = browserModel();
   const games = n => Array.from({ length: n }, (_, i) => ({ gameId: 100 + i, date: `2027-${String(1 + Math.floor(i / 5)).padStart(2, "0")}-${String(1 + (i % 5) * 5).padStart(2, "0")}`, time: "11:30", gameName: i % 5 === 0 ? "Club <Day>" : "", eventType: "pairs" }));
   const small = model.planDancecard(games(30));
-  assert.equal(small.pages.length, 1); assert.equal(small.pages[0].length, 30); assert.ok(small.size <= 14 && small.size >= 10);
+  assert.equal(small.pages.length, 1); assert.equal(small.pages[0].length, 30); assert.ok(small.size <= 14 && small.size >= 9);
   const large = model.planDancecard(games(120));
   assert.ok(large.pages.length >= 2); assert.equal(large.pages.flat().length, 120);
-  assert.ok(large.size >= 10 && large.size <= 14);
+  assert.ok(large.size >= 9 && large.size <= 14);
   const counts = large.pages.map(page => page.length);
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 20, `pages roughly even: ${counts}`);
   for (const page of large.pages) assert.equal(new Set(page.map(g => g.date.slice(0, 7))).size > 0, true);

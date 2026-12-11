@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+023d9f82b329";
+  const FRONTEND_VERSION = "1.0.1+3cea0bdb6976";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c9da145f7528";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -548,7 +548,7 @@
       <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
-  const DANCECARD = { maxPt: 14, minPt: 10, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
+  const DANCECARD = { maxPt: 14, minPt: 9, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
   // Splits a year's dates over as few pages as keep the font readable, and returns the largest font that fits.
   // `textOf` (the printed text lines of one date) is given only for sheets whose lines may wrap: the font and page split then allow for the extra lines.
   function planDancecard(items, textOf = null) {
