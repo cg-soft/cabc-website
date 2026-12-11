@@ -401,12 +401,26 @@ test("Dance card print plans pages by font size and lists every date, with partn
   assert.match(html, /<span class="dc-date">Jan 4<\/span><span class="dc-blank">Monday · Team event · STaC<\/span>/);
   assert.match(html, /<span class="dc-blank">Open &lt;one&gt; · Pairs<\/span>/);
   assert.doesNotMatch(html, /Past/);
-  assert.equal((html.match(/dc-month-start/g) || []).length, 2);
+  assert.equal((html.match(/class="dc-month"/g) || []).length, 2);
   model.state.calendar.upcomingGames.push({ gameId: 9, date: "2027-01-18", time: "11:30", gameName: "", eventType: "pairs" }, { gameId: 10, date: "2027-02-01", time: "11:30", gameName: "", eventType: "pairs" });
   model.state.calendar.memberAssignments.push(...[8, 9, 10].map(g => ({ gameId: g, memberId: 1, partnerId: 4, partnerName: "-Unavailable-", date: "x", time: "11:30" })));
   model.state.calendar.memberAssignments.splice(1, 1);
   const runs = model.dancecardPrintHtml().match(/<li class="dc-run[^>]*>(.*?)<\/li>/g);
   assert.equal(runs.length, 2); assert.equal((runs[0].match(/dc-row/g) || []).length, 2); assert.equal((runs[1].match(/dc-row/g) || []).length, 1);
+  const typed = model.dancecardPrintHtml(null, "stac");
+  assert.match(typed, /STaC games for 2027/); assert.doesNotMatch(typed, /Dec 28|Jan 11/);
+  assert.match(typed, /<span class="dc-date">Jan 4<\/span><span class="dc-partner"><span class="dc-desc">Team event · STaC<\/span><\/span>/);
+  assert.match(model.dancecardPrintHtml(null, "all"), /All games for 2026/);
+  assert.match(model.dancecardPrintHtml(null, "all"), /<span class="dc-desc">Monday<\/span><span class="dc-desc">Pairs<\/span>/);
+  const wrapped = model.dancecardPrintHtml(null, "all");
+  assert.match(wrapped, /<ul class="dc-rows dc-wrap">/); assert.doesNotMatch(model.dancecardPrintHtml(), /dc-wrap/);
+  const longItems = Array.from({ length: 30 }, (_, i) => ({ date: `2027-0${1 + Math.floor(i / 10)}-${String(i % 10 + 1).padStart(2, "0")}` }));
+  assert.ok(model.planDancecard(longItems, () => ["x".repeat(70), "y"]).size < model.planDancecard(longItems).size);
+  // Whole months stay together: three equal months cannot be cut 2 | 1 evenly, so the page is sized for the 2-month column.
+  const months3 = [1, 2, 3].flatMap(m => [1, 2, 3, 4].map(d => ({ date: `2027-0${m}-0${d}` })));
+  const one = model.planDancecard(months3);
+  assert.equal(one.pages.length, 1);
+  assert.ok(Math.abs(one.size - Math.min(14, 650 / ((2 * 4.6 + 1.5) * 1.6))) < 0.1);
   const standby = { id: 3, name: "-Standby-", type: "standby", schedule: [{ gameId: 7, memberName: "Cy <C>" }, { gameId: 7, memberName: "Di" }] };
   const standbyHtml = model.dancecardPrintHtml(standby);
   assert.match(standbyHtml, /Standby Schedule for 2027/);

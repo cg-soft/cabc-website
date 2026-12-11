@@ -1,11 +1,11 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+4a31f5152f4b";
+  const FRONTEND_VERSION = "1.0.1+c4a4ae68543f";
   const EXPECTED_BACKEND_VERSION = "1.0.1+97cf6ed02ab8";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
     ["2026-12-10", "Clicking the club logo returns to the Calendar and clears any Acting for choice."],
-    ["2026-12-10", "My Own Dates, Standby and Director views have a Print button."],
+    ["2026-12-10", "My Own Dates, Standby, Director and Game Types views have a Print button."],
     ["2026-12-10", "Open Dates can be narrowed to the dates you and a possible partner both have open."],
     ["2026-12-10", "Added a Game Types view for administrators to list upcoming dates by ACBL type."],
     ["2026-12-10", "Added an Open Dates view listing the upcoming dates you have not registered for."],
@@ -519,7 +519,7 @@
   function gameTypesPanel() {
     const filter = Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all";
     const picker = `<label class="acting-identity"><span>ACBL game type</span><select data-game-type-filter aria-label="ACBL game type"><option value="all"${filter === "all" ? " selected" : ""}>All types</option>${Object.entries(GAME_TYPE_LABELS).map(([value, text]) => `<option value="${value}"${value === filter ? " selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
-    const heading = `<div class="dance-date-header"><div><h2>Games by ACBL type</h2><p class="muted">Today and upcoming · Pacific time</p></div></div>${picker}`;
+    const heading = `<div class="dance-date-header"><div><h2>Games by ACBL type</h2><p class="muted">Today and upcoming · Pacific time</p></div>${Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments) ? button("Print", "print-dancecard", "quiet compact") : ""}</div>${picker}`;
     if (!Array.isArray(state.calendar.upcomingGames))
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
@@ -530,7 +530,19 @@
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
   const DANCECARD = { maxPt: 14, minPt: 10, lineHeight: 1.6, monthGap: 0.6, usablePt: 650 };
   // Splits a year's dates over as few pages as keep the font readable, and returns the largest font that fits.
-  function planDancecard(items) {
+  // `textOf` (the printed text lines of one date) is given only for sheets whose lines may wrap: the font and page split then allow for the extra lines.
+  function planDancecard(items, textOf = null) {
+    let size = DANCECARD.maxPt, plan;
+    for (let pass = 0; pass < 4; pass++) {
+      // Characters that fit across the name column at this font (about 24 at 13.6 pt on a Letter page).
+      const perLine = Math.max(8, Math.floor(24 * 13.6 / size));
+      plan = planDancecardLines(items, textOf ? item => textOf(item).reduce((sum, part) => sum + Math.max(1, Math.ceil(part.length / perLine)), 0) : () => 1);
+      if (!textOf || Math.abs(plan.size - size) < 0.05) break;
+      size = plan.size;
+    }
+    return plan;
+  }
+  function planDancecardLines(items, lineOf) {
     if (!items.length) return { pages: [[]], size: DANCECARD.maxPt };
     const months = [];
     for (const item of items) {
@@ -538,40 +550,51 @@
       if (!months.length || months[months.length - 1].key !== key) months.push({ key, items: [] });
       months[months.length - 1].items.push(item);
     }
-    const units = group => group.items.length + DANCECARD.monthGap;
+    const rows = list => list.reduce((sum, item) => sum + lineOf(item), 0);
+    const units = group => rows(group.items) + DANCECARD.monthGap;
     const total = months.reduce((sum, group) => sum + units(group), 0);
-    const sizeFor = pages => Math.min(DANCECARD.maxPt, DANCECARD.usablePt / ((total / pages / 2 + 1.5) * DANCECARD.lineHeight));
-    let pages = 1;
-    while (pages < months.length && sizeFor(pages) < DANCECARD.minPt) pages++;
-    // Cut after whole months, as close to an even share per page as possible.
-    const result = [[]]; let carried = 0;
-    for (const group of months) {
-      const target = total * result.length / pages;
-      if (result.length < pages && result[result.length - 1].length && Math.abs(carried - target) < Math.abs(carried + units(group) - target)) result.push([]);
-      result[result.length - 1].push(...group.items); carried += units(group);
-    }
-    const heaviest = Math.max(...result.map(page => page.length + DANCECARD.monthGap * new Set(page.map(item => item.date.slice(0, 7))).size));
-    const size = Math.min(DANCECARD.maxPt, DANCECARD.usablePt / ((heaviest / 2 + 1.5) * DANCECARD.lineHeight));
-    return { pages: result, size: Math.round(size * 10) / 10 };
+    // Months are never split between the two columns, so a page is as tall as its better two-column cut of whole months.
+    const columnHeight = page => {
+      const heights = []; let key = null;
+      for (const item of page) { if (item.date.slice(0, 7) !== key) { key = item.date.slice(0, 7); heights.push(DANCECARD.monthGap); } heights[heights.length - 1] += lineOf(item); }
+      const sum = list => list.reduce((a, b) => a + b, 0);
+      return Math.min(...heights.map((_, cut) => Math.max(sum(heights.slice(0, cut + 1)), sum(heights.slice(cut + 1)))));
+    };
+    const cutInto = pages => {
+      // Cut after whole months, as close to an even share per page as possible.
+      const result = [[]]; let carried = 0;
+      for (const group of months) {
+        const target = total * result.length / pages;
+        if (result.length < pages && result[result.length - 1].length && Math.abs(carried - target) < Math.abs(carried + units(group) - target)) result.push([]);
+        result[result.length - 1].push(...group.items); carried += units(group);
+      }
+      const size = Math.min(DANCECARD.maxPt, DANCECARD.usablePt / ((Math.max(...result.map(columnHeight)) + 1.5) * DANCECARD.lineHeight));
+      return { pages: result, size: Math.round(size * 10) / 10 };
+    };
+    let plan = cutInto(1);
+    for (let pages = 2; pages <= months.length && plan.size < DANCECARD.minPt; pages++) plan = cutInto(pages);
+    return plan;
   }
   const dancecardPartnerWords = { guest: "Guest", standby: "Standby", unavailable: "Unavailable", director: "Director" };
   const wildcardScheduleTitle = wildcard => ({ standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name);
   // Without a wildcard: the signed-in (or selected) member's own card. With one: who is on that wildcard on each date.
-  function dancecardPrintHtml(wildcardCard = null) {
+  function dancecardPrintHtml(wildcardCard = null, typeFilter = null) {
     const member = schedulingMember();
     if (!Array.isArray(state.calendar?.upcomingGames) || !Array.isArray(state.calendar?.memberAssignments)) return "";
     const own = new Map(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => [row.gameId, row]));
     const named = new Map();
     for (const row of wildcardCard?.schedule || []) { if (!named.has(row.gameId)) named.set(row.gameId, []); named.get(row.gameId).push(row.memberName); }
-    const heading = wildcardCard ? wildcardScheduleTitle(wildcardCard) : "Dancecard";
+    const heading = wildcardCard ? wildcardScheduleTitle(wildcardCard) : typeFilter ? (typeFilter === "all" ? "All games" : `${GAME_TYPE_LABELS[typeFilter]} games`) : "Dancecard";
     const years = new Map();
-    for (const game of state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today)) {
+    for (const game of state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (!typeFilter || typeFilter === "all" || (game.acbl_game_type || "club-game") === typeFilter))) {
       const year = game.date.slice(0, 4);
       if (!years.has(year)) years.set(year, []);
       years.get(year).push(game);
     }
     return [...years].map(([year, games]) => {
-      const { pages, size } = planDancecard(games);
+      // A game with no description shows only its type; no weekday is filled in.
+      const lineText = game => [game.gameName, eventLine(game) || "Pairs"].filter(Boolean);
+      const { pages, size } = planDancecard(games, typeFilter ? lineText : null);
       return pages.map((page, index) => {
         let month = null;
         const cells = page.map(game => {
@@ -579,7 +602,8 @@
           const wildcard = row?.partnerId ? partnerWildcardType(row.partnerId) : null;
           const partner = row?.partnerId ? (wildcard ? dancecardPartnerWords[wildcard] : row.partnerName) : "";
           // No partner yet: the game itself, in light grey, to be written over by hand.
-          const what = wildcardCard ? (named.has(game.gameId) ? `<span class="dc-partner">${esc(named.get(game.gameId).join(", "))}</span>` : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`)
+          const what = typeFilter ? `<span class="dc-partner">${lineText(game).map(part => `<span class="dc-desc">${esc(part)}</span>`).join("")}</span>`
+            : wildcardCard ? (named.has(game.gameId) ? `<span class="dc-partner">${esc(named.get(game.gameId).join(", "))}</span>` : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`)
             : wildcard === "unavailable" ? `<span class="dc-struck"></span>`
             : partner ? `<span class="dc-partner">${esc(partner)}</span>`
             : `<span class="dc-blank">${esc([game.gameName || dateLabel(game.date, { weekday: "long" }), eventLine(game) || "Pairs"].join(" · "))}</span>`;
@@ -587,21 +611,28 @@
         });
         // Consecutive Unavailable dates in one month share one wrapper, so a single diagonal runs unbroken across all of them.
         // Runs are capped so the wrapper, which cannot split across columns, stays small enough to balance them.
+        // Each month is one block that never splits between columns.
         let rows = "";
-        for (let at = 0; at < cells.length;) {
-          if (!cells[at].struck) { rows += `<li class="dc-row${cells[at].start ? " dc-month-start" : ""}">${cells[at].html}</li>`; at++; continue; }
-          let end = at; while (end < cells.length && end - at < 8 && cells[end].struck && (end === at || !cells[end].start)) end++;
-          rows += `<li class="dc-run${cells[at].start ? " dc-month-start" : ""}">${cells.slice(at, end).map((cell, k) => `<div class="dc-row">${cell.html}</div>`).join("")}<svg class="dc-slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="100" x2="100" y2="0" vector-effect="non-scaling-stroke"/></svg></li>`;
-          at = end;
+        for (let from = 0; from < cells.length;) {
+          let to = from + 1; while (to < cells.length && !cells[to].start) to++;
+          let inner = "";
+          for (let at = from; at < to;) {
+            if (!cells[at].struck) { inner += `<li class="dc-row">${cells[at].html}</li>`; at++; continue; }
+            let end = at; while (end < to && end - at < 8 && cells[end].struck) end++;
+            inner += `<li class="dc-run">${cells.slice(at, end).map(cell => `<div class="dc-row">${cell.html}</div>`).join("")}<svg class="dc-slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="100" x2="100" y2="0" vector-effect="non-scaling-stroke"/></svg></li>`;
+            at = end;
+          }
+          rows += `<li class="dc-month"><ul class="dc-month-rows">${inner}</ul></li>`;
+          from = to;
         }
-        return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows">${rows}</ul></section>`;
+        return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows${typeFilter ? " dc-wrap" : ""}">${rows}</ul></section>`;
       }).join("");
     }).join("");
   }
-  function printDancecard(wildcardCard = null) {
+  function printDancecard(wildcardCard = null, typeFilter = null) {
     document.querySelector(".dancecard-print")?.remove();
     const sheet = document.createElement("div");
-    sheet.className = "dancecard-print"; sheet.innerHTML = dancecardPrintHtml(wildcardCard);
+    sheet.className = "dancecard-print"; sheet.innerHTML = dancecardPrintHtml(wildcardCard, typeFilter);
     // The page policy blocks inline style attributes, so the fitted font size is applied through the style object.
     for (const page of sheet.querySelectorAll(".dc-page")) page.style.setProperty("--dc-size", `${page.dataset.size}pt`);
     document.body.append(sheet); document.body.classList.add("printing-dancecard");
@@ -862,7 +893,7 @@
         return;
       }
       if (action === "print-roster") { document.body.classList.remove("printing-dancecard"); window.print(); return; }
-      if (action === "print-dancecard") { printDancecard(state.showWildcard ? wildcardById(state.showWildcard) : null); return; }
+      if (action === "print-dancecard") { printDancecard(state.showWildcard ? wildcardById(state.showWildcard) : null, state.showWildcard === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return; }
       if (["previous", "next", "today", "retry"].includes(action)) {
         if (action === "today") { state.month = null; state.selected = null; }
         if (action === "previous" || action === "next") {
