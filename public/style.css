@@ -542,7 +542,7 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .dc-wrap .dc-date{align-self:stretch}
   .dc-desc{display:block}
   .dc-wrap .dc-row>span:last-child{white-space:normal;text-overflow:clip;overflow:visible}
-  .dc-month{break-inside:avoid;margin-top:.6em;border-top:.5pt solid #888}
+  .dc-month{break-inside:auto;margin-top:.6em;border-top:.5pt solid #888}
   .dc-month-rows{list-style:none;margin:0;padding:0}
   .dc-row:first-child{margin-top:0}
   .dc-date{font-weight:600;border-right:.5pt solid #888}

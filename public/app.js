@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+04d36ef98b2b";
+  const FRONTEND_VERSION = "1.0.1+023d9f82b329";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c9da145f7528";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -573,12 +573,11 @@
     const rows = list => list.reduce((sum, item) => sum + lineOf(item), 0);
     const units = group => rows(group.items) + DANCECARD.monthGap;
     const total = months.reduce((sum, group) => sum + units(group), 0);
-    // Months are never split between the two columns, so a page is as tall as its better two-column cut of whole months.
+    // A month may run from the first column into the second, so a page is as tall as half its rows (plus the gaps between months).
     const columnHeight = page => {
-      const heights = []; let key = null;
-      for (const item of page) { if (item.date.slice(0, 7) !== key) { key = item.date.slice(0, 7); heights.push(DANCECARD.monthGap); } heights[heights.length - 1] += lineOf(item); }
-      const sum = list => list.reduce((a, b) => a + b, 0);
-      return Math.min(...heights.map((_, cut) => Math.max(sum(heights.slice(0, cut + 1)), sum(heights.slice(cut + 1)))));
+      let gaps = 0, key = null, lines = 0;
+      for (const item of page) { if (item.date.slice(0, 7) !== key) { key = item.date.slice(0, 7); gaps += DANCECARD.monthGap; } lines += lineOf(item); }
+      return Math.ceil((lines + gaps) / 2);
     };
     const cutInto = pages => {
       // Cut after whole months, as close to an even share per page as possible.
