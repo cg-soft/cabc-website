@@ -504,7 +504,7 @@ dialog .small-note{margin-bottom:var(--space-5)}
 
 /* Phones and large phones in landscape: View fills the header beside Log out, which stays at the right edge. */
 @media(max-width:640px){
-  .site-header:has(.view-picker){position:static}
+  .dance-card{scroll-margin-top:112px}
   .site-header nav:has(.view-picker){flex-direction:row;align-items:flex-end;flex:1;gap:var(--space-2)}
   .site-header nav:has(.view-picker)>.view-picker{flex:1 1 0;min-width:0}
   .site-header nav:has(.view-picker)>button{flex:none;align-self:flex-end;white-space:nowrap}
@@ -553,3 +553,8 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .dc-rows>:first-child{margin-top:0}
 }
 .dialog-danger{margin:var(--space-4) 0 0;text-align:center}
+
+/* Wide screens: the right pane stays in view while the list scrolls, so a date far down the list can be picked and acted on. */
+@media screen and (min-width:801px){
+  .calendar-layout>aside.dance-card,.roster-layout>.roster-detail{position:sticky;top:112px;max-height:calc(100vh - 128px);overflow-y:auto;overscroll-behavior:contain}
+}
