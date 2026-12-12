@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+3cea0bdb6976";
+  const FRONTEND_VERSION = "1.0.1+ecf0578f8171";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c9da145f7528";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -415,7 +415,7 @@
     if (heading) heading.hidden = state.showWildcard !== null;
     drawActingControls(); drawViewBar();
     if (state.showWildcard) {
-      if (state.showWildcard === "open" || state.showWildcard === "types") { drawTwoPane(); return; }
+      if (twoPaneView()) { drawTwoPane(); return; }
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
       return;
     }
@@ -465,18 +465,21 @@
   }
   // Open Dates is two panes: the dates still to register, and the chosen date's dance card beside it (a second screen on phones).
   function returnToOpenList() {
-    if (!["open", "types"].includes(state.showWildcard) || state.openReturnY == null) return;
+    if (!twoPaneView() || state.openReturnY == null) return;
     const y = state.openReturnY; state.openReturnY = null;
     window.scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
+  // Views that list dates on the left and show the chosen date's dance card (or, for Game Types, its edit form) on the right.
+  const twoPaneView = () => ["open", "own", "types"].includes(state.showWildcard) || ["standby", "director"].includes(wildcardById(state.showWildcard)?.type);
   function drawTwoPane() {
-    const open = state.showWildcard === "open";
+    const open = state.showWildcard !== "types";
+    const label = state.showWildcard === "open" ? "Dates to register" : state.showWildcard === "types" ? "Games by ACBL type" : "Schedule";
     const game = state.openDetail && state.calendar.games.find(g => g.date === state.openDetail);
     if (!game || (state.inlineEdit && state.inlineEdit.date !== state.openDetail)) state.inlineEdit = null;
     if (!game) state.openDetail = null;
     else state.selected = game.date;
     const detail = game ? (open ? gameCard() : state.inlineEdit?.date === game.date ? state.inlineEdit.html : '<p class="muted" role="status">Loading the game…</p>') : '<p class="muted">Select a date to see its dance card and register.</p>';
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${open ? "Dates to register" : "Games by ACBL type"}" tabindex="-1">${open ? openDatesPanel() : gameTypesPanel()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${label}" tabindex="-1">${state.showWildcard === "open" ? openDatesPanel() : state.showWildcard === "types" ? gameTypesPanel() : danceCard()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
   }
   function scheduleTables(items, action, title, details, selectedDate = null) {
     const years = new Map();
@@ -505,10 +508,11 @@
     const items = [...grouped.values()];
     const title = wildcardScheduleTitle(wildcard);
     // Only Standby and Director are one per game; Guest and Unavailable can repeat, so they have no sheet.
+    const paned = ["standby", "director"].includes(wildcard.type);
     const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
-      ${items.length ? scheduleTables(items, "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`) : '<p class="empty-copy">No upcoming assignments.</p>'}
-      <p class="small-note">Read-only view. Choose Calendar in the View menu to register or change a date.</p>`;
+      ${items.length ? scheduleTables(items, paned ? "pane-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`, paned ? state.openDetail : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
+      <p class="small-note">${paned ? "Select a date to see its dance card and register." : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
   }
   function openDatesPanel() {
     const member = schedulingMember();
@@ -532,7 +536,7 @@
       const partner = options.find(o => o.member.id === state.openPartnerId);
       if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
     }
-    return `${heading}${picker}${items.length ? scheduleTables(items, "open-date-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.openDetail) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.openDetail) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
       <p class="small-note">${note}</p>`;
   }
   // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
@@ -544,7 +548,7 @@
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
     const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
-    return `${heading}${items.length ? scheduleTables(items, "game-type-select", "Games by ACBL type", detail, state.openDetail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
+    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.openDetail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
       <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
@@ -672,8 +676,8 @@
       return type ? wildcardStatus[type]
         : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
     };
-    return `${heading}${items.length ? scheduleTables(items, "own-date-jump", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`) : '<p class="empty-copy">No assignments for today or later.</p>'}
-      <p class="small-note">Select an assignment to open its dance card on the calendar.</p>`;
+    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`, state.openDetail) : '<p class="empty-copy">No assignments for today or later.</p>'}
+      <p class="small-note">Select a date to see its dance card and register or change it.</p>`;
   }
   function danceCard() {
     if (state.showWildcard === "own") return ownDatesPanel();
@@ -990,15 +994,15 @@
         return;
       }
       if (action === "edit-cancel") { state.inlineEdit = state.openDetail = null; drawCalendar(); return; }
-      if (action === "open-date-select" || action === "game-type-select") {
+      if (action === "pane-select" || action === "pane-select") {
         const jump = control.dataset.jump;
-        state.partnerPrefill = action === "open-date-select" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+        state.partnerPrefill = state.showWildcard === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
         state.openDetail = jump; state.selected = jump; state.inlineEdit = null;
         // On phones, remember the place in the list so registering returns to it.
         if (matchMedia("(max-width: 800px)").matches) state.openReturnY = window.scrollY;
         if (state.calendar.games.some(g => g.date === jump)) drawCalendar();
         else { state.month = jump.slice(0, 7); await loadCalendar(); }
-        if (action === "game-type-select") {
+        if (state.showWildcard === "types") {
           if (state.user?.role !== "admin") return;
           await manageGame("edit-game");
           return;
@@ -1162,7 +1166,7 @@
         const fromTypes = state.editFromTypes; state.editFromTypes = false; state.inlineEdit = null;
         if (dialog.open) dialog.close();
         // Edited from the Game Types list: stay on that list rather than jumping to the calendar.
-        if (state.showWildcard === "open" || state.showWildcard === "types") {
+        if (twoPaneView()) {
           // Stay in the two-pane view; the pane follows the game if its date changed.
           if (deleting) state.openDetail = state.selected = null;
           else { state.month = result.date.slice(0, 7); state.openDetail = state.selected = result.date; }
