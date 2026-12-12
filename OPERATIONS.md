@@ -7,7 +7,7 @@ Production layout (Dathorn): application code in `~/src/cabc-minimal`, public fi
 | What | Where / value |
 |---|---|
 | Application directory | `/home/cabc/src/cabc-minimal` (all `.mjs`, `.cjs`, `.sql`, `package.json`) |
-| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`) |
+| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `print.mjs`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`) |
 | Node | 22.13 or newer. Dathorn: `/opt/alt/alt-nodejs24/root/usr/bin/node`; use the absolute path in terminals and cron |
 | Startup file | `app.cjs`, as the managed Node application's entry point |
 | `PUBLIC_DIR` | Absolute path of the public directory, set on the managed application |

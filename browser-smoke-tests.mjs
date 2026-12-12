@@ -57,6 +57,17 @@ test("browser smoke test: two-pane views, game editing, roster, sticky layout", 
             }
           });
 
+          await t.test("Print loads the print module and builds the sheet", async () => {
+            await page.evaluate(() => { window.print = () => { window.__printed = document.querySelectorAll(".dancecard-print .dc-page").length; }; });
+            for (const label of ["My Own Dates", "Game Types"]) {
+              await view(label);
+              await page.evaluate(() => { window.__printed = 0; });
+              await page.locator('[data-action="print-dancecard"]').first().click();
+              await page.waitForFunction(() => window.__printed > 0, null, { timeout: 5000 });
+              assert.ok(await page.locator(".dancecard-print .dc-title").first().innerText(), label);
+            }
+          });
+
           await t.test("Game Types: cancel, save and delete in the edit pane", async () => {
             await view("Game Types");
             const rows = () => page.locator('[data-action="pane-select"]').count();

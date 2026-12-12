@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
+import * as printing from "./public/print.mjs";
 
 test("upcoming member assignments span months with role-scoped reads and live updates", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-own-dates-"));
@@ -108,8 +109,11 @@ function browserModel() {
   const sandbox = { document, location, window: { addEventListener() {} } };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, calendarShell, resetToDefault, location, planDancecard, dancecardPrintHtml, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, calendarShell, resetToDefault, location, printContext, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
   const model = sandbox.window.model;
+  // The print code is its own module; the page hands it the same context the browser would.
+  model.planDancecard = printing.planDancecard;
+  model.dancecardPrintHtml = (card, filter) => printing.dancecardPrintHtml(model.printContext(), card, filter);
   Object.assign(model.state, { user: { id: 1, name: "Alice <QA>", role: "member" }, month: "2026-10", selected: "2026-10-24",
     calendar: { today: "2026-10-24", months: ["2026-10"], members: [{ id: 1, name: "Alice <QA>", active: 1 }, { id: 2, name: "Bob", active: 1 }],
       games: [{ id: 1, date: "2026-10-24", time: "11:30", name: "", event_type: "pairs" }], entries: [], teams: [],
