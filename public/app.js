@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+ecf0578f8171";
+  const FRONTEND_VERSION = "1.0.1+053d2e5c8b4c";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c9da145f7528";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -43,7 +43,11 @@
     ["2026-10-20", "Introduced the member calendar and dance cards."]
   ];
   const app = document.querySelector("#app"), dialog = document.querySelector("#dialog");
-  const state = { token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, showWildcard: null, partnerPrefill: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
+  // The right-hand pane of a two-pane view: the chosen date, an inline edit form (Game Types), and the list position to return to on phones.
+  const emptyPane = () => ({ date: null, edit: null, returnY: null });
+  const isPhone = () => matchMedia("(max-width: 800px)").matches;
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const state = { pane: emptyPane(), token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, view: null, partnerPrefill: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
   let authRevision = 0, initialRestoreStarted = false;
   const documentUrls = new Set();
   let activeDocumentViewer = null, documentViewOpen = false, documentOpenRevision = 0;
@@ -58,16 +62,16 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.showWildcard = null; state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null; state.rosterSelected = null; state.rosterCalendar = null;
+    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = result.token || null; state.csrfToken = result.csrfToken || null;
     state.user = result.member; state.calendar = null; state.selected = null;
-    state.month = null; state.showWildcard = null; state.actingMemberId = null;
+    state.month = null; state.view = null; state.actingMemberId = null;
   }
-  dialog.addEventListener("close", () => { if (!dialog.open) { dialog.replaceChildren(); state.editFromTypes = false; } });
+  dialog.addEventListener("close", () => { if (!dialog.open) { dialog.replaceChildren(); } });
   dialog.addEventListener("cancel", event => {
     if (dialog.dataset.passwordPending === "true" || dialog.dataset.memberPending === "true" || dialog.dataset.gamePending === "true" || state.schedulingPending) event.preventDefault();
   });
@@ -87,7 +91,7 @@
   const currentView = () => {
     const screen = location.hash.slice(1);
     if (screen !== "calendar") return screen;
-    return typeof state.showWildcard === "string" ? state.showWildcard : state.showWildcard ? `w${state.showWildcard}` : "calendar";
+    return typeof state.view === "string" ? state.view : state.view ? `w${state.view}` : "calendar";
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
@@ -122,7 +126,7 @@
   function drawActingControls() {
     const container = document.querySelector("#acting-controls");
     if (!container) return;
-    container.hidden = location.hash === "#calendar" && state.showWildcard !== null && state.showWildcard !== "own" && state.showWildcard !== "open";
+    container.hidden = location.hash === "#calendar" && state.view !== null && state.view !== "own" && state.view !== "open";
     const restoreFocus = document.activeElement === container.querySelector("select");
     const status = document.querySelector("#acting-status");
     if (status) status.replaceChildren();
@@ -364,7 +368,7 @@
   }
   function calendarShell() {
     return header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
-      `<main class="calendar-page"><div class="calendar-heading"${state.showWildcard !== null ? " hidden" : ""}><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
+      `<main class="calendar-page"><div class="calendar-heading"${state.view !== null ? " hidden" : ""}><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
       <div class="admin-actions">${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${state.user.role === "admin" ? button("+ Add date", "add-date", "primary") : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
       ${state.user.role === "admin" ? '<div id="acting-controls"></div><div id="acting-status"></div>' : ""}
@@ -408,14 +412,14 @@
   }
   function drawCalendar() {
     const { games, entries, today } = state.calendar;
-    if (state.showWildcard === "types" && state.user.role !== "admin") state.showWildcard = null;
-    if (state.showWildcard && typeof state.showWildcard !== "string" && !wildcardById(state.showWildcard)) state.showWildcard = null;
+    if (state.view === "types" && state.user.role !== "admin") state.view = null;
+    if (state.view && typeof state.view !== "string" && !wildcardById(state.view)) state.view = null;
     // The page heading and its Help, Export and Add date buttons belong to the plain Calendar view only.
     const heading = document.querySelector(".calendar-heading");
-    if (heading) heading.hidden = state.showWildcard !== null;
+    if (heading) heading.hidden = state.view !== null;
     drawActingControls(); drawViewBar();
-    if (state.showWildcard) {
-      if (twoPaneView()) { drawTwoPane(); return; }
+    if (state.view) {
+      if (paneView()) { drawTwoPane(); return; }
       document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
       return;
     }
@@ -463,23 +467,45 @@
     app.querySelector('[data-action="previous"]').disabled = state.calendar.months.indexOf(state.month) <= 0;
     app.querySelector('[data-action="next"]').disabled = state.calendar.months.indexOf(state.month) === state.calendar.months.length - 1;
   }
-  // Open Dates is two panes: the dates still to register, and the chosen date's dance card beside it (a second screen on phones).
-  function returnToOpenList() {
-    if (!twoPaneView() || state.openReturnY == null) return;
-    const y = state.openReturnY; state.openReturnY = null;
-    window.scrollTo({ top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  // Two-pane views: dates listed on the left; the chosen date's dance card (or, for Game Types, its edit form) on the right.
+  // On phones the right pane becomes a panel under the list.
+  const PANE_VIEWS = {
+    open: { label: "Dates to register", list: () => openDatesPanel() },
+    own: { label: "Schedule", list: () => ownDatesPanel() },
+    types: { label: "Games by ACBL type", list: () => gameTypesPanel(), edit: true },
+    schedule: { label: "Schedule", list: () => wildcardPanel() }   // Standby and Director
+  };
+  const paneView = () => PANE_VIEWS[state.view] || (["standby", "director"].includes(wildcardById(state.view)?.type) ? PANE_VIEWS.schedule : null);
+  function scrollToPane(panel) {
+    panel?.focus({ preventScroll: true });
+    if (isPhone()) panel?.scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block: "start" });
   }
-  // Views that list dates on the left and show the chosen date's dance card (or, for Game Types, its edit form) on the right.
-  const twoPaneView = () => ["open", "own", "types"].includes(state.showWildcard) || ["standby", "director"].includes(wildcardById(state.showWildcard)?.type);
+  // After registering or cancelling on a phone, go back to where the list was.
+  function returnToPaneList() {
+    if (!paneView() || state.pane.returnY == null) return;
+    const y = state.pane.returnY; state.pane.returnY = null;
+    window.scrollTo({ top: y, behavior: reducedMotion() ? "instant" : "smooth" });
+  }
   function drawTwoPane() {
-    const open = state.showWildcard !== "types";
-    const label = state.showWildcard === "open" ? "Dates to register" : state.showWildcard === "types" ? "Games by ACBL type" : "Schedule";
-    const game = state.openDetail && state.calendar.games.find(g => g.date === state.openDetail);
-    if (!game || (state.inlineEdit && state.inlineEdit.date !== state.openDetail)) state.inlineEdit = null;
-    if (!game) state.openDetail = null;
-    else state.selected = game.date;
-    const detail = game ? (open ? gameCard() : state.inlineEdit?.date === game.date ? state.inlineEdit.html : '<p class="muted" role="status">Loading the game…</p>') : '<p class="muted">Select a date to see its dance card and register.</p>';
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${label}" tabindex="-1">${state.showWildcard === "open" ? openDatesPanel() : state.showWildcard === "types" ? gameTypesPanel() : danceCard()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+    const config = paneView(), pane = state.pane;
+    const game = pane.date && state.calendar.games.find(g => g.date === pane.date);
+    if (!game || (pane.edit && pane.edit.date !== pane.date)) pane.edit = null;
+    if (!game) pane.date = null; else state.selected = game.date;
+    const detail = !game ? '<p class="muted">Select a date to see its dance card and register.</p>'
+      : !config.edit ? gameCard()
+      : pane.edit?.date === game.date ? pane.edit.html : '<p class="muted" role="status">Loading the game…</p>';
+    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${config.label}" tabindex="-1">${config.list()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+  }
+  async function selectPaneDate(date) {
+    const config = paneView();
+    if (!config) return;
+    state.partnerPrefill = state.view === "open" && state.openPartnerId ? { date, memberId: state.openPartnerId } : null;
+    state.pane = { date, edit: null, returnY: isPhone() ? window.scrollY : null };
+    state.selected = date;
+    if (state.calendar.games.some(g => g.date === date)) drawCalendar();
+    else { state.month = date.slice(0, 7); await loadCalendar(); }
+    if (config.edit) { if (state.user?.role === "admin") await manageGame("edit-game"); return; }
+    scrollToPane(app.querySelector(".open-detail"));
   }
   function scheduleTables(items, action, title, details, selectedDate = null) {
     const years = new Map();
@@ -497,8 +523,8 @@
       </tr>`).join("")}</tbody></table>`).join("");
   }
   function wildcardPanel() {
-    const wildcard = wildcardById(state.showWildcard);
-    if (!wildcard) { state.showWildcard = null; return null; }
+    const wildcard = wildcardById(state.view);
+    if (!wildcard) { state.view = null; return null; }
     const grouped = new Map();
     for (const row of wildcard.schedule) {
       if (!grouped.has(row.gameId))
@@ -511,7 +537,7 @@
     const paned = ["standby", "director"].includes(wildcard.type);
     const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
-      ${items.length ? scheduleTables(items, paned ? "pane-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`, paned ? state.openDetail : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
+      ${items.length ? scheduleTables(items, paned ? "pane-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`, paned ? state.pane.date : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
       <p class="small-note">${paned ? "Select a date to see its dance card and register." : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
   }
   function openDatesPanel() {
@@ -536,7 +562,7 @@
       const partner = options.find(o => o.member.id === state.openPartnerId);
       if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
     }
-    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.openDetail) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.pane.date) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
       <p class="small-note">${note}</p>`;
   }
   // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
@@ -548,7 +574,7 @@
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
     const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
-    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.openDetail) : '<p class="empty-copy">No upcoming games of this type.</p>'}
+    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.pane.date) : '<p class="empty-copy">No upcoming games of this type.</p>'}
       <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }
   // Printable dance card: every upcoming date of a year, one line each, in two columns.
@@ -676,14 +702,14 @@
       return type ? wildcardStatus[type]
         : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
     };
-    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`, state.openDetail) : '<p class="empty-copy">No assignments for today or later.</p>'}
+    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`, state.pane.date) : '<p class="empty-copy">No assignments for today or later.</p>'}
       <p class="small-note">Select a date to see its dance card and register or change it.</p>`;
   }
   function danceCard() {
-    if (state.showWildcard === "own") return ownDatesPanel();
-    if (state.showWildcard === "open") return openDatesPanel();
-    if (state.showWildcard === "types") return gameTypesPanel();
-    if (state.showWildcard) {
+    if (state.view === "own") return ownDatesPanel();
+    if (state.view === "open") return openDatesPanel();
+    if (state.view === "types") return gameTypesPanel();
+    if (state.view) {
       const panel = wildcardPanel();
       if (panel) return panel;
     }
@@ -783,14 +809,12 @@
     if (!dialog.open) dialog.showModal();
   }
   // `date` is given when editing straight from the Game Types list, which may show dates outside the displayed month.
-  async function manageGame(mode, date = null) {
-    const selected = date ? (state.calendar.upcomingGames || []).map(game => ({ id: game.gameId, date: game.date })).find(game => game.date === date)
-      : state.calendar.games.find(game => game.date === state.selected);
+  async function manageGame(mode) {
+    const selected = state.calendar.games.find(game => game.date === state.selected);
     if (!selected || state.user.role !== "admin") return;
     const token = sessionIdentity(), generation = state.generation;
     const plan = await api(`/games/${selected.id}/manage`);
-    if (sessionIdentity() !== token || state.generation !== generation || (!date && state.selected !== selected.date)) return;
-    state.editFromTypes = Boolean(date);
+    if (sessionIdentity() !== token || state.generation !== generation || state.selected !== selected.date) return;
     const game = plan.game;
     const summary = `<div class="game-summary"><p><strong>${esc(game.name || "Unnamed game")}</strong></p><p>${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} · ${timeLabel(game.time)} Pacific</p><p>${game.event_type === "teams" ? "Teams" : "Pairs"}${typeName(game) ? ` · ${esc(typeName(game))}` : ""} · ${plan.registrationCount} registered member${plan.registrationCount === 1 ? "" : "s"} · ${plan.teamCount} team${plan.teamCount === 1 ? "" : "s"}</p></div>`;
     const attrs = `data-game="${game.id}" data-revision="${esc(plan.revision)}"`;
@@ -799,14 +823,14 @@
       dialog.querySelector('#delete-game-form [data-action="close-dialog"]').focus();
     } else {
       // Game Types edits in its detail pane; every other view keeps the dialog.
-      const inline = state.showWildcard === "types" && !date;
+      const inline = Boolean(paneView()?.edit);
       const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
       if (!inline) { openDialog("Edit game", form); return; }
-      state.inlineEdit = { date: game.date, html: `${button("‹ Back to list", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
+      state.pane.edit = { date: game.date, html: `${button("‹ Back to list", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
       drawCalendar();
       const panel = app.querySelector(".open-detail");
+      scrollToPane(panel);
       panel?.querySelector('[name="name"]')?.focus({ preventScroll: true });
-      if (matchMedia("(max-width: 800px)").matches) panel?.scrollIntoView({ behavior: "instant", block: "start" });
     }
   }
   async function enter(result) {
@@ -826,12 +850,12 @@
     if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
     if (event.target.closest("select[data-open-partner]")) {
       state.openPartnerId = event.target.value ? Number(event.target.value) : null;
-      if (state.showWildcard === "open") drawCalendar();
+      if (state.view === "open") drawCalendar();
       return;
     }
     if (event.target.closest("select[data-game-type-filter]")) {
       state.gameTypeFilter = event.target.value;
-      if (state.showWildcard === "types") drawCalendar();
+      if (state.view === "types") drawCalendar();
       return;
     }
     const select = event.target.closest("select[data-view]");
@@ -839,8 +863,8 @@
     if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { select.value = currentView(); return; }
     const view = select.value;
     if (view === "calendar" || view === "own" || view === "open" || view === "types" || /^w\d+$/.test(view)) {
-      state.showWildcard = view === "own" || view === "open" || view === "types" ? view : view === "calendar" ? null : Number(view.slice(1));
-      state.openDetail = null; state.openReturnY = null; state.inlineEdit = null;
+      state.view = view === "own" || view === "open" || view === "types" ? view : view === "calendar" ? null : Number(view.slice(1));
+      state.pane = emptyPane();
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
@@ -848,8 +872,8 @@
   function resetToDefault() {
     if (state.schedulingPending) return;
     if (!state.user) { if (location.hash === "#home" || !location.hash) route(); else location.hash = "#home"; return; }
-    state.showWildcard = null; state.selected = null; state.month = null; state.actingMemberId = null;
-    state.partnerPrefill = null; state.openPartnerId = null; state.openDetail = null; state.inlineEdit = null; state.gameTypeFilter = "all"; state.calendar = null; state.roster = null; state.rosterSelected = null; state.rosterCalendar = null;
+    state.view = null; state.selected = null; state.month = null; state.actingMemberId = null;
+    state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.gameTypeFilter = "all"; state.calendar = null; state.roster = null; state.rosterSelected = null; state.rosterCalendar = null;
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
   const clubLogo = document.querySelector(".floating-club-logo");
@@ -863,11 +887,8 @@
     if (date) {
       if (document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
       state.selected = date.dataset.date; state.partnerPrefill = null; drawCalendar();
-      if (matchMedia("(max-width: 800px)").matches) {
-        const panel = app.querySelector(".dance-card");
-        panel.focus({ preventScroll: true });
-        panel.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
-      } else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
+      if (isPhone()) scrollToPane(app.querySelector(".dance-card"));
+      else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
       return;
     }
     const control = event.target.closest("[data-action]");
@@ -932,7 +953,7 @@
         return;
       }
       if (action === "print-roster") { document.body.classList.remove("printing-dancecard"); window.print(); return; }
-      if (action === "print-dancecard") { printDancecard(state.showWildcard ? wildcardById(state.showWildcard) : null, state.showWildcard === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return; }
+      if (action === "print-dancecard") { printDancecard(state.view ? wildcardById(state.view) : null, state.view === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return; }
       if (["previous", "next", "today", "retry"].includes(action)) {
         if (action === "today") { state.month = null; state.selected = null; }
         if (action === "previous" || action === "next") {
@@ -947,9 +968,8 @@
       if (action === "delete-from-edit") {
         // Hand over to the usual confirmation: same game, same place to return to afterwards.
         if (dialog.dataset.gamePending === "true") return;
-        const date = dialog.querySelector('#edit-game-form [name="date"]')?.defaultValue;
         control.disabled = true;
-        try { await manageGame("delete-game", state.editFromTypes ? date : null); } finally { if (control.isConnected) control.disabled = false; }
+        try { await manageGame("delete-game"); } finally { if (control.isConnected) control.disabled = false; }
         return;
       }
       if (action === "edit-game" || action === "delete-game") {
@@ -967,8 +987,7 @@
         state.rosterSelected = control.dataset.key;
         drawRoster();
         const box = document.querySelector("#roster-detail");
-        box?.focus({ preventScroll: true });
-        if (matchMedia("(max-width: 800px)").matches) box?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+        scrollToPane(box);
         const identity = sessionIdentity(), key = state.rosterSelected;
         if (!state.rosterCalendar) {
           try {
@@ -982,48 +1001,28 @@
         const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
         if (state.user.role !== "admin" || !member || member.id == null || state.schedulingPending) return;
         state.actingMemberId = member.id; state.generation++;
-        if (action === "roster-act-for") { state.showWildcard = null; state.selected = null; state.openDetail = null; state.calendar = null; }
+        if (action === "roster-act-for") { state.view = null; state.selected = null; state.pane = emptyPane(); state.calendar = null; }
         location.hash = action === "roster-act-for" ? "#calendar" : "#profile";
         return;
       }
       if (action === "find-dates-together") {
         const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
         if (!member || member.id == null) return;
-        state.openPartnerId = member.id; state.showWildcard = "open"; state.openDetail = null; state.inlineEdit = null; state.partnerPrefill = null;
+        state.openPartnerId = member.id; state.view = "open"; state.pane = emptyPane(); state.partnerPrefill = null;
         location.hash = "#calendar";
         return;
       }
-      if (action === "edit-cancel") { state.inlineEdit = state.openDetail = null; drawCalendar(); return; }
-      if (action === "pane-select" || action === "pane-select") {
-        const jump = control.dataset.jump;
-        state.partnerPrefill = state.showWildcard === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
-        state.openDetail = jump; state.selected = jump; state.inlineEdit = null;
-        // On phones, remember the place in the list so registering returns to it.
-        if (matchMedia("(max-width: 800px)").matches) state.openReturnY = window.scrollY;
-        if (state.calendar.games.some(g => g.date === jump)) drawCalendar();
-        else { state.month = jump.slice(0, 7); await loadCalendar(); }
-        if (state.showWildcard === "types") {
-          if (state.user?.role !== "admin") return;
-          await manageGame("edit-game");
-          return;
-        }
-        const panel = app.querySelector(".open-detail");
-        panel?.focus({ preventScroll: true });
-        if (matchMedia("(max-width: 800px)").matches) panel?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
-        return;
-      }
+      if (action === "edit-cancel") { state.pane.edit = state.pane.date = null; drawCalendar(); return; }
+      if (action === "pane-select") { await selectPaneDate(control.dataset.jump); return; }
       if (action === "wildcard-jump" || action === "own-date-jump") {
         const jump = control.dataset.jump;
         // From Open Dates with a possible partner chosen, the registration pane opens with that partner selected.
-        state.partnerPrefill = state.showWildcard === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
-        state.showWildcard = null;
+        state.partnerPrefill = state.view === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+        state.view = null;
         state.month = jump.slice(0, 7); state.selected = jump;
         await loadCalendar();
-        if (matchMedia("(max-width: 800px)").matches) {
-          const panel = app.querySelector(".dance-card");
-          panel.focus({ preventScroll: true });
-          panel.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
-        } else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
+        if (isPhone()) scrollToPane(app.querySelector(".dance-card"));
+        else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
         return;
       }
       if (action === "cancel") {
@@ -1137,7 +1136,7 @@
           throw new Error("Choose a partner, or leave your existing registration as it is.");
         await api(`/games/${form.dataset.game}/entry`, "POST", { partnerId: fields.partner ? Number(fields.partner) : null, ...schedulingFields(form.dataset.game) });
         await loadCalendar();
-        returnToOpenList();
+        returnToPaneList();
         if (actingName) toast(`Registration saved for ${actingName}.`);
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "guest") toast("You’re playing with a guest.");
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "standby") toast("You’re on standby for this game.");
@@ -1145,7 +1144,7 @@
         else if (fields.partner && partnerWildcardType(Number(fields.partner)) === "director") toast("You’re assigned to direct this game.");
         else toast(fields.partner ? "Partnership registered for both players." : "You’re registered and looking for a partner.");
       }
-      if (form.id === "cancel-form") { await api(`/games/${form.dataset.game}/entry`, "DELETE", schedulingFields(form.dataset.game)); dialog.close(); await loadCalendar(); returnToOpenList(); toast(actingName ? `Registration cancelled for ${actingName}.` : "Your registration has been cancelled."); }
+      if (form.id === "cancel-form") { await api(`/games/${form.dataset.game}/entry`, "DELETE", schedulingFields(form.dataset.game)); dialog.close(); await loadCalendar(); returnToPaneList(); toast(actingName ? `Registration cancelled for ${actingName}.` : "Your registration has been cancelled."); }
       if (form.id === "team-form") {
         const [pairMemberId, pairPartnerId] = fields.pair.split(":").map(Number);
         await api(`/games/${form.dataset.game}/team`, "POST", { pairMemberId, pairPartnerId, ownPartnerId: Number(form.dataset.ownPartner), ...schedulingFields(form.dataset.game) });
@@ -1163,20 +1162,20 @@
         submit.textContent = deleting ? "Deleting…" : "Saving…";
         const result = await api(`/games/${form.dataset.game}/manage`, deleting ? "DELETE" : "PATCH",
           { ...fields, revision: form.dataset.revision, ...(deleting ? { confirm: true } : {}) });
-        const fromTypes = state.editFromTypes; state.editFromTypes = false; state.inlineEdit = null;
+        state.pane.edit = null;
         if (dialog.open) dialog.close();
-        // Edited from the Game Types list: stay on that list rather than jumping to the calendar.
-        if (twoPaneView()) {
+        // Edited from a two-pane view: stay there rather than jumping to the calendar.
+        if (paneView()) {
           // Stay in the two-pane view; the pane follows the game if its date changed.
-          if (deleting) state.openDetail = state.selected = null;
-          else { state.month = result.date.slice(0, 7); state.openDetail = state.selected = result.date; }
-        } else if (!fromTypes) {
-          state.showWildcard = null;
+          if (deleting) state.pane.date = state.selected = null;
+          else { state.month = result.date.slice(0, 7); state.pane.date = state.selected = result.date; }
+        } else {
+          state.view = null;
           if (!deleting) { state.month = result.date.slice(0, 7); state.selected = result.date; }
           else state.selected = null;
         }
         await loadCalendar();
-        if (!deleting && state.showWildcard === "types") await manageGame("edit-game");
+        if (!deleting && paneView()?.edit) await manageGame("edit-game");
         toast(deleting ? "Game deleted, including its registrations and teams." : "Game saved. Registrations and teams have been preserved.");
       }
       if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
@@ -1379,7 +1378,7 @@
     const box = document.querySelector("#roster-detail");
     if (!box) return;
     const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
-    if (!member) { box.hidden = !state.rosterSelected && matchMedia("(max-width: 800px)").matches; box.innerHTML = '<p class="muted">Select a member to see their contact details.</p>'; return; }
+    if (!member) { box.hidden = !state.rosterSelected && isPhone(); box.innerHTML = '<p class="muted">Select a member to see their contact details.</p>'; return; }
     box.hidden = false;
     const phones = [["Home", member.homePhone], ["Work", member.workPhone], ["Cell", member.cellPhone]].filter(([, v]) => v)
       .map(([label, v]) => `<div class="roster-contact-line"><span class="roster-label">${label}</span> <a href="tel:${esc(v.replace(/[^\d+]/g, ""))}">${esc(v)}</a></div>`).join("");

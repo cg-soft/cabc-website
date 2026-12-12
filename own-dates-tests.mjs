@@ -177,7 +177,7 @@ test("Show assignment lists omit weekday prefixes and numbered gutters and keep 
     gameId: 1, date: "2026-10-24", time: "11:30", gameName: "Game",
     eventType: "pairs", memberName: "Alice"
   }];
-  model.state.showWildcard = 3;
+  model.state.view = 3;
   for (const html of [model.ownDatesPanel(), model.wildcardPanel()]) {
     const dates = [...html.matchAll(/<span class="jump-date">([\s\S]*?)<\/span><\/span>/g)];
     assert.ok(dates.length);
@@ -198,7 +198,7 @@ test("Show assignment lists omit weekday prefixes and numbered gutters and keep 
 test("own and wildcard schedules group chronological rows into one aligned table per year", () => {
   const model = browserModel();
   model.state.calendar.memberAssignments.reverse();
-  model.state.showWildcard = 3;
+  model.state.view = 3;
   model.state.calendar.wildcards[0].schedule = [
     { gameId: 3, date: "2027-02-12", time: "12:30", gameName: "Next year", eventType: "pairs", memberName: "Alice <QA>" },
     { gameId: 1, date: "2026-10-24", time: "11:30", gameName: "This year", eventType: "pairs", memberName: "Alice <QA>" },
@@ -225,7 +225,7 @@ test("Show panels use single concise headings and omit wildcard assignment count
   const own = model.ownDatesPanel();
   assert.match(own, /<h2>Your schedule<\/h2>/);
   assert.doesNotMatch(own, /<h2>My Own Dates|class="eyebrow"/);
-  model.state.showWildcard = 3;
+  model.state.view = 3;
   for (const [type, title] of Object.entries({
     standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule"
   })) {
@@ -251,18 +251,18 @@ test("View menu shows each schedule as a single pane, keeps it for Acting for, a
   const select = { value: "own" };
   const choose = value => { select.value = value; model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } }); };
   choose("own");
-  assert.equal(model.state.showWildcard, "own");
+  assert.equal(model.state.view, "own");
   const pane = model.nodes["#calendar-content"].innerHTML;
   assert.match(pane, /schedule-pane/); assert.match(pane, /Your schedule/);
   assert.doesNotMatch(pane, /calendar-grid|month-nav/);
   model.state.user.role = "admin"; model.state.calendar.registrationRevisions = {};
   const acting = { value: "2" };
   model.handlers.change({ target: { closest: selector => selector.includes("data-acting") ? acting : null } });
-  assert.equal(model.state.showWildcard, "own");
+  assert.equal(model.state.view, "own");
   assert.equal(model.state.actingMemberId, 2);
   assert.match(model.ownDatesPanel(), /Other member/);
   choose("calendar");
-  assert.equal(model.state.showWildcard, null);
+  assert.equal(model.state.view, null);
   assert.match(model.nodes["#calendar-content"].innerHTML, /calendar-grid/);
 });
 
@@ -273,7 +273,7 @@ test("View menu lists schedules and member pages, and other pages navigate by ha
   assert.equal(model.location.hash, "#roster");
   model.location.hash = "#calendar"; select.value = "w3";
   model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
-  assert.equal(model.state.showWildcard, 3);
+  assert.equal(model.state.view, 3);
   assert.match(model.nodes["#calendar-content"].innerHTML, /schedule-pane/);
 });
 
@@ -297,7 +297,7 @@ test("Open Dates lists upcoming games the member has no entry for, and refuses a
   model.state.calendar.upcomingGames = [{ gameId: 6, date: "2026-10-26", time: "11:30", gameName: "Open", eventType: "pairs" }];
   const select = { value: "open" };
   model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? select : null } });
-  assert.equal(model.state.showWildcard, "open");
+  assert.equal(model.state.view, "open");
   assert.match(model.nodes["#calendar-content"].innerHTML, /Dates to register/);
 });
 
@@ -323,14 +323,14 @@ test("Game Types lists upcoming games by ACBL type for administrators only", () 
   model.state.calendar.upcomingGames = [];
   const view = { value: "types" };
   model.handlers.change({ target: { closest: selector => selector.includes("data-view") ? view : null } });
-  assert.equal(model.state.showWildcard, "types");
+  assert.equal(model.state.view, "types");
   assert.match(model.nodes["#calendar-content"].innerHTML, /Games by ACBL type/);
   const filter = { value: "stac" };
   model.handlers.change({ target: { value: "stac", closest: selector => selector.includes("data-game-type-filter") ? filter : null } });
   assert.equal(model.state.gameTypeFilter, "stac");
   model.state.user.role = "member";
-  model.state.showWildcard = "types"; model.drawCalendar();
-  assert.equal(model.state.showWildcard, null);
+  model.state.view = "types"; model.drawCalendar();
+  assert.equal(model.state.view, null);
 });
 
 test("Open Dates offers possible partners with dates in common and filters to them", () => {
@@ -437,16 +437,16 @@ test("Dance card print plans pages by font size and lists every date, with partn
 
 test("the club logo resets to the plain Calendar and forgets temporary choices", () => {
   const model = browserModel(); model.location.hash = "#about";
-  Object.assign(model.state, { showWildcard: "open", selected: "2026-12-28", month: "2026-12", actingMemberId: 12, partnerPrefill: 5, openPartnerId: 5, gameTypeFilter: "stac" });
+  Object.assign(model.state, { view: "open", selected: "2026-12-28", month: "2026-12", actingMemberId: 12, partnerPrefill: 5, openPartnerId: 5, gameTypeFilter: "stac" });
   model.resetToDefault();
-  assert.equal(model.state.showWildcard, null); assert.equal(model.state.selected, null); assert.equal(model.state.month, null);
+  assert.equal(model.state.view, null); assert.equal(model.state.selected, null); assert.equal(model.state.month, null);
   assert.equal(model.state.actingMemberId, null); assert.equal(model.state.partnerPrefill, null); assert.equal(model.state.openPartnerId, null);
   assert.equal(model.state.gameTypeFilter, "all"); assert.equal(model.state.calendar, null);
 });
 
 test("the Playing dates heading and its buttons show only in the plain Calendar view", () => {
   const model = browserModel();
-  model.state.showWildcard = null;
+  model.state.view = null;
   assert.doesNotMatch(model.calendarShell(), /calendar-heading" hidden/);
-  for (const view of ["own", "open", "types", 3]) { model.state.showWildcard = view; assert.match(model.calendarShell(), /calendar-heading" hidden/); }
+  for (const view of ["own", "open", "types", 3]) { model.state.view = view; assert.match(model.calendarShell(), /calendar-heading" hidden/); }
 });
