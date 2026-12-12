@@ -1,6 +1,6 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+1b1603153776";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+7af854384bcc";
+  const FRONTEND_VERSION = "1.0.1+0537d184a921";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+8fb3d74cb519";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
@@ -210,7 +210,7 @@
     else if (screen === "calendar" && state.user) renderCalendar();
     else if (screen === "documents" && state.user) renderDocuments();
     else if (screen === "profile" && state.user) renderProfile();
-    else if (screen === "roster" && state.user) renderRoster();
+    else if (screen === "roster" && state.user) void renderRoster();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } renderMembers(); }
     else renderLogin();
     window.scrollTo(0, 0);
@@ -737,7 +737,7 @@
     acceptIdentity(result);
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
-  document.addEventListener("input", event => { if (event.target.matches("input[data-roster-search]")) drawRoster(); });
+  document.addEventListener("input", event => { if (event.target.matches("input[data-roster-search]")) rosterScreen?.draw(); });
   document.addEventListener("change", event => {
     const actingSelect = event.target.closest('select[data-acting="member"]');
     if (actingSelect) {
@@ -747,7 +747,7 @@
       if (location.hash === "#profile") { drawActingControls(); void loadProfile(); return; }
       drawCalendar(); return;
     }
-    if (event.target.closest("input[data-roster-inactive]")) { void loadRoster(); return; }
+    if (event.target.closest("input[data-roster-inactive]")) { void rosterScreen?.load(); return; }
     if (event.target.closest("select[data-open-partner]")) {
       state.openPartnerId = event.target.value ? Number(event.target.value) : null;
       if (state.view === "open") drawCalendar();
@@ -888,21 +888,10 @@
       state.generation++; drawCalendar(); return;
     },
     "roster-select": async (control, action) => {
-      state.rosterSelected = control.dataset.key;
-      drawRoster();
-      const box = document.querySelector("#roster-detail");
-      scrollToPane(box);
-      const identity = sessionIdentity(), key = state.rosterSelected;
-      if (!state.rosterCalendar) {
-        try {
-          const calendar = await api("/calendar");
-          if (sessionIdentity() === identity) { state.rosterCalendar = calendar; if (state.rosterSelected === key) drawRosterDetail(); }
-        } catch { /* the count is optional */ }
-      }
-      return;
+      await rosterScreen?.select(control.dataset.key);
     },
     "roster-act-for": async (control, action) => {
-      const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
+      const member = rosterScreen?.selectedMember();
       if (state.user.role !== "admin" || !member || member.id == null || state.schedulingPending) return;
       state.actingMemberId = member.id; state.generation++;
       if (action === "roster-act-for") { state.view = null; state.selected = null; state.pane = emptyPane(); state.calendar = null; }
@@ -910,7 +899,7 @@
       return;
     },
     "find-dates-together": async (control, action) => {
-      const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
+      const member = rosterScreen?.selectedMember();
       if (!member || member.id == null) return;
       state.openPartnerId = member.id; state.view = "open"; state.pane = emptyPane(); state.partnerPrefill = null;
       location.hash = "#calendar";
@@ -1207,7 +1196,6 @@
       // No credential is copied into browser storage or a URL.
     }
   }
-  const phoneLine = (label, value) => value ? `<div><span class="roster-label">${label}</span> ${esc(value)}</div>` : "";
   async function renderProfile() {
     document.title = "Profile | Chinese American Bridge Club";
     const admin = state.user.role === "admin", identity = sessionIdentity(), generation = state.generation;
@@ -1279,78 +1267,20 @@
       <section class="profile-section"><h2>Email notifications</h2>${email}</section>
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
-  function renderRoster() {
-    document.title = "Roster | Chinese American Bridge Club";
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-      `<main class="roster-page"><div class="roster-heading"><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
-      <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
-      <div class="roster-layout"><div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div><aside id="roster-detail" class="dance-card roster-detail" aria-label="Member details" tabindex="-1"></aside></div></main>`;
-    document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });
-    void loadViewWildcards();
-    void loadRoster();
-  }
-  function drawRoster() {
-    const result = state.roster, container = document.querySelector("#roster-content");
-    if (!result || !container) return;
-    const query = (document.querySelector("input[data-roster-search]")?.value || "").trim().toLowerCase();
-    const digits = query.replace(/\D/g, "");
-    const matches = member => !query || [member.name, member.email, member.address, member.homePhone, member.workPhone, member.cellPhone]
-      .some(value => String(value || "").toLowerCase().includes(query)) ||
-      (digits.length >= 3 && [member.homePhone, member.workPhone, member.cellPhone].some(value => String(value || "").replace(/\D/g, "").includes(digits)));
-    const members = result.members.filter(matches);
-    const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
-      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${result.members.length}` : result.members.length} ${result.members.length === 1 && !query ? "member" : "members"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No members match that search.</p>'}
-        ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col" class="roster-more">Phone</th><th scope="col" class="roster-more">Mailing address</th></tr></thead><tbody>
-        ${members.map(member => `<tr data-action="roster-select" data-key="${esc(rosterKey(member))}"${rosterKey(member) === state.rosterSelected ? ' class="selected" aria-selected="true"' : ""}><td data-label="Member"><button type="button" class="roster-name-button"><strong>${esc(member.name)}</strong></button>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
-          <td data-label="Phone" class="roster-more">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
-          <td data-label="Address" class="roster-address roster-more">${esc(member.address)}</td></tr>`).join("")}</tbody></table>` : ""}
-        <p class="roster-printed">Chinese American Bridge Club · Printed ${esc(printed)} by ${esc(result.printedBy)} · Confidential: for club business only.</p>`;
-    drawRosterDetail();
-  }
-  const rosterKey = member => String(member.id ?? member.email);
-  // Open dates both you and this member have no entry for, from the calendar data (null when the server cannot say).
-  function datesInCommon(member, calendar) {
-    if (!calendar || member.id == null || !Array.isArray(calendar.upcomingGames) || !Array.isArray(calendar.memberAssignments) || !Array.isArray(calendar.upcomingEntries)) return null;
-    const mine = new Set(calendar.memberAssignments.filter(row => row.memberId === state.user.id).map(row => row.gameId));
-    const theirs = new Set(calendar.upcomingEntries.filter(row => row.memberId === member.id).map(row => row.gameId));
-    return calendar.upcomingGames.filter(game => game.date >= calendar.today && !mine.has(game.gameId) && !theirs.has(game.gameId)).length;
-  }
-  function drawRosterDetail() {
-    const box = document.querySelector("#roster-detail");
-    if (!box) return;
-    const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
-    if (!member) { box.hidden = !state.rosterSelected && isPhone(); box.innerHTML = '<p class="muted">Select a member to see their contact details.</p>'; return; }
-    box.hidden = false;
-    const phones = [["Home", member.homePhone], ["Work", member.workPhone], ["Cell", member.cellPhone]].filter(([, v]) => v)
-      .map(([label, v]) => `<div class="roster-contact-line"><span class="roster-label">${label}</span> <a href="tel:${esc(v.replace(/[^\d+]/g, ""))}">${esc(v)}</a></div>`).join("");
-    const self = member.id === state.user.id;
-    let find = "";
-    if (member.active && !self && member.id != null) {
-      const count = datesInCommon(member, state.rosterCalendar);
-      find = count === 0 ? `<p class="small-note">No open dates in common right now.</p>`
-        : `<div class="roster-find">${count != null ? `<p><strong>${count}</strong> open ${count === 1 ? "date" : "dates"} in common</p>` : ""}${button("Find dates together", "find-dates-together", "primary wide")}</div>`;
-    }
-    // Administrators can act for an active member or edit their details; both reuse the existing Acting for choice.
-    const admin = state.user.role === "admin" && member.id != null && !self ? `<div class="roster-admin"><p class="eyebrow">Administrator</p>${member.active ? button("Act for this member", "roster-act-for", "quiet wide") : ""}${button("Edit details", "roster-edit-details", "quiet wide")}</div>` : "";
-    box.innerHTML = `<p class="eyebrow">Member</p><h2>${esc(member.name)}</h2>${member.role === "admin" ? '<span class="roster-tag">administrator</span> ' : ""}${member.active ? "" : '<span class="roster-tag">inactive</span>'}
-      <div class="roster-contact-line"><a href="mailto:${esc(member.email)}">${esc(member.email)}</a></div>${phones}
-      ${member.address ? `<div class="roster-contact-line roster-address">${esc(member.address)}</div>` : ""}
-      ${!phones && !member.address ? '<p class="small-note">No phone or address on file.</p>' : ""}${find}${admin}`;
-  }
-  async function loadRoster() {
-    const identity = sessionIdentity(), generation = state.generation;
-    const container = document.querySelector("#roster-content");
-    if (!container) return;
-    container.setAttribute("aria-busy", "true");
+  // The Roster page lives in roster.mjs and is loaded the first time it is opened.
+  let rosterScreen = null;
+  async function renderRoster() {
+    const identity = sessionIdentity();
     try {
-      const inactive = document.querySelector("input[data-roster-inactive]")?.checked;
-      const result = await api(`/roster${inactive ? "?inactive=1" : ""}`);
-      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
-      state.roster = result;
-      drawRoster();
-    } catch (error) {
-      if (container.isConnected) container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
-    } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
+      rosterScreen ||= (await import(new URL(`./roster.mjs?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href))
+        .createRoster({ state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, scrollToPane, loadViewWildcards });
+    } catch {
+      if (sessionIdentity() === identity && location.hash === "#roster")
+        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
+          '<main class="roster-page"><p class="form-error" role="alert">The roster could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#roster") rosterScreen.render();
   }
   function renderMembers() {
     document.title = "Accounts | Chinese American Bridge Club";

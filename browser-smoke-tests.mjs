@@ -93,6 +93,11 @@ test("browser smoke test: two-pane views, game editing, roster, sticky layout", 
 
           await t.test("roster card, Find dates together and log out", async () => {
             await view("Roster");
+            const all = await page.locator('[data-action="roster-select"]').count();
+            await page.fill("input[data-roster-search]", "zzzz-no-such-member");
+            assert.equal(await page.locator('[data-action="roster-select"]').count(), 0, "search narrows the list");
+            await page.fill("input[data-roster-search]", "");
+            assert.equal(await page.locator('[data-action="roster-select"]').count(), all, "clearing the search restores it");
             await page.locator('[data-action="roster-select"]').first().click();
             await page.waitForTimeout(500);
             assert.match(await page.locator("#roster-detail").innerText(), /@/);

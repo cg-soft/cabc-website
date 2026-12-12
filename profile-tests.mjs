@@ -168,9 +168,10 @@ test("merging accounts copies contact details the kept account lacks", async t =
 
 test("the roster page has a search box that filters on the page and in print", () => {
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
-  assert.match(source, /data-roster-search/);
-  assert.match(source, /document\.addEventListener\("input", event => \{ if \(event\.target\.matches\("input\[data-roster-search\]"\)\) drawRoster\(\)/);
-  assert.match(source, /No members match that search\./);
-  const draw = source.slice(source.indexOf("function drawRoster()"), source.indexOf("async function loadRoster()"));
+  const roster = readFileSync(new URL("./public/roster.mjs", import.meta.url), "utf8");
+  assert.match(roster, /data-roster-search/);
+  assert.match(source, /document\.addEventListener\("input", event => \{ if \(event\.target\.matches\("input\[data-roster-search\]"\)\) rosterScreen\?\.draw\(\)/);
+  assert.match(roster, /No members match that search\./);
+  const draw = roster.slice(roster.indexOf("function draw()"), roster.indexOf("async function load()"));
   for (const field of ["member.name", "member.email", "member.address", "member.homePhone", "member.workPhone", "member.cellPhone"]) assert.ok(draw.includes(field), field);
 });
