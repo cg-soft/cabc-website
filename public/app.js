@@ -1,6 +1,6 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+0537d184a921";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+8fb3d74cb519";
+  const FRONTEND_VERSION = "1.0.1+097935cecc20";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+cd03c3963684";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
@@ -49,14 +49,9 @@
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const state = { pane: emptyPane(), token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, view: null, partnerPrefill: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
   let authRevision = 0, initialRestoreStarted = false;
-  const documentUrls = new Set();
-  let activeDocumentViewer = null, documentViewOpen = false, documentOpenRevision = 0;
-  function clearDocumentUrls() {
-    documentOpenRevision++; documentViewOpen = false;
-    activeDocumentViewer?.destroy(); activeDocumentViewer = null;
-    for (const url of documentUrls) URL.revokeObjectURL(url);
-    documentUrls.clear();
-  }
+  // The Documents page lives in documents.mjs and is loaded the first time it is opened; there is nothing to clear until then.
+  let documentsScreen = null;
+  const clearDocumentUrls = () => documentsScreen?.clear();
   const sessionIdentity = () => state.token || state.csrfToken;
   function clearIdentity() {
     clearDocumentUrls(); state.documents = null;
@@ -208,7 +203,7 @@
     else if (screen === "about") renderAbout();
     else if (screen === "help") renderHelp();
     else if (screen === "calendar" && state.user) renderCalendar();
-    else if (screen === "documents" && state.user) renderDocuments();
+    else if (screen === "documents" && state.user) void renderDocuments();
     else if (screen === "profile" && state.user) renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } renderMembers(); }
@@ -579,7 +574,7 @@
   }
   // The print code lives in print.mjs and is loaded the first time someone prints.
   let printModule = null;
-  const loadPrint = () => printModule ||= import(new URL(`./print.mjs?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href)
+  const loadPrint = () => printModule ||= importModule("print.mjs")
     .catch(() => { printModule = null; throw new Error("Printing is unavailable. Reload the page and try again."); });
   const wildcardScheduleTitle = wildcard => ({ standby: "Standby Schedule", unavailable: "Dates marked Unavailable", guest: "Guest Schedule", director: "Director Schedule" }[wildcard.type] || wildcard.name);
   const printContext = () => ({ member: schedulingMember(), calendar: state.calendar, gameTypeLabels: GAME_TYPE_LABELS, esc, dateLabel, eventLine, partnerWildcardType, wildcardScheduleTitle });
@@ -790,29 +785,13 @@
       route(); return;
     },
     "documents-retry": async (control, action) => {
-      await loadDocuments(); return;
+      await documentsScreen?.load();
     },
     "upload-document": async (control, action) => {
-      if (state.user?.role !== "admin") return;
-      const row = state.documents?.find(document => document.id === Number(control.dataset.document));
-      if (action !== "upload-document" && !row) return;
-      if (action === "delete-document") {
-        openDialog("Delete document?", `<p><strong>${esc(row.title)}</strong></p><p>This removes the document from the site for everyone. It cannot remove copies already downloaded or retained in backups.</p>
-          <form id="delete-document-form" data-document="${row.id}" data-revision="${row.revision}"><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Yes, delete document</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-        dialog.querySelector('[data-action="close-dialog"].wide').focus();
-      } else editDocument(row);
-      return;
+      documentsScreen?.manage(action, control);
     },
     "open-document": async (control, action) => {
-      const row = state.documents?.find(document => document.id === Number(control.dataset.document));
-      if (!row) return;
-      control.disabled = true;
-      try {
-        if (action === "open-document") await openDocument(row);
-        else await downloadDocument(row);
-      }
-      finally { if (control.isConnected) control.disabled = false; }
-      return;
+      await documentsScreen?.openOrDownload(action, control);
     },
     "install-app": async (control, action) => {
       openDialog("Add CABC to your iPhone", `<ol class="install-steps"><li>Open the club website in <strong>Safari</strong> on your iPhone.</li><li>Open <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>. You may need to scroll through the actions.</li><li>If offered, turn on <strong>Open as Web App</strong>, then tap <strong>Add</strong>.</li></ol><p class="small-note">Use the new CABC Calendar icon to open the calendar. Sign in when asked. An internet connection is required; registrations are never queued offline. A fresh launch may require signing in again.</p>${button("Done", "close-dialog", "primary wide")}`);
@@ -995,29 +974,7 @@
         return;
       }
       if (form.id === "document-form" || form.id === "delete-document-form") {
-        const identity = sessionIdentity();
-        const rowId = Number(form.dataset.document);
-        const deleting = form.id === "delete-document-form";
-        const file = deleting ? null : form.querySelector('[name="file"]').files[0];
-        const publishing = !deleting && fields.visibility === "members" && (!!file || form.dataset.visibility !== "members");
-        if (publishing && fields.confirmPublish !== "true") throw new Error("Confirm that all active members may view and download this document.");
-        if (file && (file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)))
-          throw new Error("Choose a PDF file of 10 MB or smaller.");
-        if (!deleting && !rowId && !file) throw new Error("Choose a PDF file.");
-        const data = { title: fields.title, description: fields.description, visibility: fields.visibility,
-          revision: Number(form.dataset.revision), confirmPublish: fields.confirmPublish === "true" };
-        dialog.dataset.memberPending = "true";
-        form.querySelectorAll("input, textarea, select").forEach(control => { control.disabled = true; });
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = true; });
-        submit.textContent = deleting ? "Deleting…" : file ? "Uploading…" : "Saving…";
-        if (deleting) await api(`/documents/${rowId}`, "DELETE", { revision: Number(form.dataset.revision), confirm: true });
-        else if (file) await api(rowId ? `/documents/${rowId}/file` : "/documents", rowId ? "PUT" : "POST", file, "json", false,
-          { "X-Document-Metadata": encodeURIComponent(JSON.stringify({ ...data, filename: file.name })) });
-        else await api(`/documents/${rowId}`, "PATCH", data);
-        if (identity !== sessionIdentity()) return;
-        form.reset(); dialog.close();
-        await loadDocuments();
-        toast(deleting ? "Document deleted." : "Document saved.");
+        await documentsScreen.submit(form, fields, submit);
         return;
       }
       if (form.id === "email-opt-out-form") {
@@ -1126,6 +1083,7 @@
         }
       }
     } catch (err) {
+      if (form.id === "document-form" || form.id === "delete-document-form") documentsScreen?.settle(form, submit);
       if (scheduling) {
         // Refresh stale availability after a conflict instead of leaving invalid options.
         if (dialog.open) dialog.close();
@@ -1144,12 +1102,6 @@
       } else if (error?.isConnected) error.textContent = err.message; else toast(err.message);
     }
     finally {
-      if (form.id === "document-form" || form.id === "delete-document-form") {
-        delete dialog.dataset.memberPending;
-        form.querySelectorAll("input, textarea, select").forEach(control => { control.disabled = false; });
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = false; });
-        if (submit.isConnected) submit.textContent = form.id === "delete-document-form" ? "Yes, delete document" : "Save document";
-      }
       if (scheduling) {
         state.schedulingPending = false;
         app.querySelectorAll('[data-acting], [data-action="acting-reset"]').forEach(control => { control.disabled = false; });
@@ -1179,7 +1131,7 @@
   window.addEventListener("online", refreshVisibleCalendar);
   window.addEventListener("pageshow", event => { if (event.persisted) refreshVisibleCalendar(); });
   function refreshVisibleDocuments() {
-    if (!document.hidden && state.user && location.hash === "#documents" && !dialog.open && !documentViewOpen) void loadDocuments();
+    if (!document.hidden && state.user && location.hash === "#documents" && !dialog.open && !documentsScreen?.isViewOpen()) void documentsScreen?.load();
   }
   async function restoreRememberedSession() {
     const revision = authRevision;
@@ -1267,12 +1219,28 @@
       <section class="profile-section"><h2>Email notifications</h2>${email}</section>
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
+  // Page modules (print, roster, documents) are fetched on first use. The release stamp keeps a new release from being served from cache.
+  const importModule = file => import(new URL(`./${file}?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href);
+  // The Documents page lives in documents.mjs and is loaded the first time it is opened.
+  async function renderDocuments() {
+    const identity = sessionIdentity();
+    try {
+      documentsScreen ||= (await importModule("documents.mjs"))
+        .createDocuments({ state, app, api, esc, button, header, viewControl, sessionIdentity, dateLabel, loadViewWildcards, dialog, openDialog, toast, route });
+    } catch {
+      if (sessionIdentity() === identity && location.hash === "#documents")
+        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "documents-header") +
+          '<main class="documents-page"><p class="form-error" role="alert">Documents could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#documents") documentsScreen.render();
+  }
   // The Roster page lives in roster.mjs and is loaded the first time it is opened.
   let rosterScreen = null;
   async function renderRoster() {
     const identity = sessionIdentity();
     try {
-      rosterScreen ||= (await import(new URL(`./roster.mjs?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href))
+      rosterScreen ||= (await importModule("roster.mjs"))
         .createRoster({ state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, scrollToPane, loadViewWildcards });
     } catch {
       if (sessionIdentity() === identity && location.hash === "#roster")
@@ -1289,89 +1257,6 @@
       <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
       <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section></main>`;
     void loadViewWildcards();
-  }
-  function renderDocuments() {
-    document.title = "Documents | Chinese American Bridge Club";
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "documents-header") +
-      `<main class="documents-page"><div class="documents-heading"><div><p class="eyebrow">Members’ library</p><h1>Documents</h1><p>${state.user.role === "admin" ? "Manage private club PDFs and choose who can view them." : "Club documents shared with all active members."}</p></div>${state.user.role === "admin" ? button("Upload document", "upload-document", "primary") : ""}</div>
-      ${state.config?.preview ? `<p class="preview-line">Fictional preview only. Do not upload private club documents here.</p>` : ""}
-      <div id="documents-content" aria-live="polite"><p>Loading documents…</p></div>
-      <p class="small-note">PDFs are available only while signed in. Downloaded copies cannot be recalled if access changes later.</p></main>`;
-    void loadViewWildcards();
-    void loadDocuments();
-  }
-  async function loadDocuments() {
-    const identity = sessionIdentity(), generation = state.generation, openRevision = documentOpenRevision;
-    const container = document.querySelector("#documents-content");
-    if (!container) return;
-    container.setAttribute("aria-busy", "true");
-    try {
-      const result = await api("/documents");
-      if (sessionIdentity() !== identity || state.generation !== generation || documentOpenRevision !== openRevision || !container.isConnected) return;
-      state.documents = result.documents;
-      const admin = state.user.role === "admin";
-      container.innerHTML = result.documents.length ? `<ul class="document-list">${result.documents.map(row => `<li class="document-card">
-        <div class="document-copy"><span class="document-visibility">${row.visibility === "admin" ? "Administrators only" : "All members"}</span><h2>${esc(row.title)}</h2>${row.description ? `<p class="document-description">${esc(row.description)}</p>` : ""}
-        <p class="small-note">PDF · ${row.size < 1048576 ? Math.max(1, Math.ceil(row.size / 1024)) + " KB" : (row.size / 1048576).toFixed(2) + " MB"} · Uploaded ${dateLabel(row.created_at.slice(0, 10), { year: "numeric", month: "short", day: "numeric" })}</p></div>
-        <div class="document-actions"><button class="quiet" type="button" data-action="open-document" data-document="${row.id}" aria-label="Open ${esc(row.title)}">Open</button><button class="quiet" type="button" data-action="download-document" data-document="${row.id}" aria-label="Download ${esc(row.title)}">Download</button>
-        ${admin ? `<button class="quiet" type="button" data-action="edit-document" data-document="${row.id}" aria-label="Edit ${esc(row.title)}">Edit / replace</button><button class="text-button danger" type="button" data-action="delete-document" data-document="${row.id}" aria-label="Delete ${esc(row.title)}">Delete</button>` : ""}</div></li>`).join("")}</ul>` :
-        `<div class="documents-empty"><h2>No documents yet</h2><p>${admin ? "Upload a PDF to start the club library. New documents are private to administrators by default." : "No documents have been shared with members yet."}</p></div>`;
-    } catch (error) {
-      if (sessionIdentity() === identity && state.generation === generation && documentOpenRevision === openRevision && container.isConnected)
-        container.innerHTML = `<p role="alert">${esc(error.message)}</p>${button("Try again", "documents-retry", "quiet")}`;
-    } finally { if (container.isConnected && documentOpenRevision === openRevision) container.removeAttribute("aria-busy"); }
-  }
-  async function downloadDocument(row) {
-    const identity = sessionIdentity(), generation = state.generation;
-    const blob = await api(`/documents/${row.id}/file?download=1`, "GET", undefined, "blob");
-    if (sessionIdentity() !== identity || state.generation !== generation) return;
-    const url = URL.createObjectURL(blob); documentUrls.add(url);
-    const link = document.createElement("a"); link.href = url; link.download = row.filename;
-    document.body.append(link); link.click(); link.remove();
-    setTimeout(() => { URL.revokeObjectURL(url); documentUrls.delete(url); }, 300000);
-  }
-  async function openDocument(row) {
-    const container = document.querySelector("#documents-content");
-    if (!container) return;
-    clearDocumentUrls(); documentViewOpen = true;
-    const revision = documentOpenRevision, identity = sessionIdentity(), generation = state.generation;
-    const current = () => documentViewOpen && revision === documentOpenRevision &&
-      identity === sessionIdentity() && generation === state.generation && container.isConnected;
-    const upload = document.querySelector('[data-action="upload-document"]');
-    if (upload) upload.hidden = true;
-    container.removeAttribute("aria-busy"); container.removeAttribute("aria-live");
-    container.innerHTML = `<div class="pdf-reader"><div class="pdf-reader-heading">${button("Back to documents", "documents-back", "quiet")}<button type="button" class="quiet" data-action="download-document" data-document="${row.id}">Download PDF</button></div><h2 class="pdf-reader-title">${esc(row.title)}</h2><p class="small-note" role="status">Loading PDF viewer…</p></div>`;
-    try {
-      // Opaque preview origins can hide a classic script's referrer/base URL.
-      // Resolve explicitly from the document instead of a relative specifier.
-      const { createPdfViewer } = await import(new URL("./pdf-viewer.mjs", document.baseURI).href);
-      if (!current()) return;
-      activeDocumentViewer = createPdfViewer({ container, title: row.title, isCurrent: current,
-        loadBytes: async () => {
-          const blob = await api(`/documents/${row.id}/file`, "GET", undefined, "blob");
-          return current() ? blob.arrayBuffer() : new ArrayBuffer(0);
-        },
-        onClose: route,
-        onDownload: async () => { try { await downloadDocument(row); } catch (error) { if (current()) toast(error.message); } }
-      });
-    } catch {
-      if (!current()) return;
-      const status = container.querySelector('[role="status"]');
-      status.setAttribute("role", "alert");
-      status.textContent = "The PDF viewer could not load. Go back and try again, or use Download PDF. If this persists, ask the administrator to check the uploaded viewer files.";
-    }
-  }
-  function editDocument(row) {
-    openDialog(row ? "Edit or replace document" : "Upload document", `<form id="document-form" data-document="${row?.id || ""}" data-revision="${row?.revision || ""}" data-visibility="${row?.visibility || "admin"}">
-      <label>Title<input name="title" required maxlength="120" value="${esc(row?.title || "")}"></label>
-      <label>Description (optional)<textarea name="description" maxlength="1000" rows="3">${esc(row?.description || "")}</textarea></label>
-      <label>Visibility<select name="visibility" aria-label="Document visibility"><option value="admin"${row?.visibility !== "members" ? " selected" : ""}>Administrators only</option><option value="members"${row?.visibility === "members" ? " selected" : ""}>All members</option></select></label>
-      <label>${row ? "Replacement PDF (optional)" : "PDF file"}<input name="file" type="file" accept=".pdf,application/pdf"${row ? "" : " required"}></label>
-      <p class="small-note">PDF only, up to 10 MB. ${row ? "Leave the file empty to keep the existing PDF. " : ""}Use trusted files without scripts, attachments or automatic actions.</p>
-      <label class="remember-device"><input type="checkbox" name="confirmPublish" value="true"><span>I confirm this document may be viewed and downloaded by all active members. Required when publishing or replacing an all-member PDF.</span></label>
-      <p class="small-note">Administrators only is the default for new uploads. Restricting visibility later cannot recall downloaded copies.</p>
-      <p class="form-error" role="alert"></p><button class="primary wide" type="submit">Save document</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-    dialog.querySelector('[name="title"]').focus();
   }
   window.addEventListener("pagehide", clearDocumentUrls);
   route();

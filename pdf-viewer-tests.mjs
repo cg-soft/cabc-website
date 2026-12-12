@@ -156,11 +156,12 @@ test("password-protected PDF rendering errors are explained in-page", async t =>
   assert.equal(f.button("Download PDF").disabled, undefined);
 });
 test("viewer source never opens native PDF windows or uses persistent storage; app guards stale list/session responses", () => {
-  const app = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
+  const shell = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
+  const app = shell + readFileSync(new URL("./public/documents.mjs", import.meta.url), "utf8");
   const viewer = readFileSync(new URL("./public/pdf-viewer.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(app + viewer, /window\.open|<iframe|<object|<embed|localStorage|sessionStorage|indexedDB/);
   assert.match(app, /documentOpenRevision !== openRevision/);
-  assert.match(app, /!documentViewOpen/);
+  assert.match(app, /!documentsScreen\?\.isViewOpen\(\)/);
   assert.match(app, /sessionIdentity\(\) === requestIdentity/);
   assert.match(app, /import\(new URL\("\.\/pdf-viewer\.mjs", document\.baseURI\)\.href\)/);
   assert.match(viewer, /globalThis\.pdfjsWorker = worker/);

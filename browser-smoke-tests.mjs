@@ -68,6 +68,17 @@ test("browser smoke test: two-pane views, game editing, roster, sticky layout", 
             }
           });
 
+          await t.test("Documents: page opens and the upload form can be filled and cancelled", async () => {
+            await view("Documents");
+            await page.waitForSelector("#documents-content:not([aria-busy])");
+            await page.click('[data-action="upload-document"]');
+            await page.waitForSelector("#document-form");
+            await page.fill('#document-form [name="title"]', "Smoke");
+            await page.locator('dialog [data-action="close-dialog"]').last().click();
+            await page.waitForTimeout(300);
+            assert.equal(await page.locator("#document-form").count(), 0);
+          });
+
           await t.test("Game Types: cancel, save and delete in the edit pane", async () => {
             await view("Game Types");
             const rows = () => page.locator('[data-action="pane-select"]').count();
