@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+053d2e5c8b4c";
+  const FRONTEND_VERSION = "1.0.1+e555602371af";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c9da145f7528";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -881,6 +881,190 @@
     clubLogo.addEventListener("click", resetToDefault);
     clubLogo.addEventListener("keydown", event => { if (event.key === "Enter") resetToDefault(); });
   }
+  // One handler per data-action; several names may share a handler.
+  const ACTIONS = {
+    "home": async (control, action) => {
+      location.hash = `#${action}`; return;
+    },
+    "documents-back": async (control, action) => {
+      route(); return;
+    },
+    "documents-retry": async (control, action) => {
+      await loadDocuments(); return;
+    },
+    "upload-document": async (control, action) => {
+      if (state.user?.role !== "admin") return;
+      const row = state.documents?.find(document => document.id === Number(control.dataset.document));
+      if (action !== "upload-document" && !row) return;
+      if (action === "delete-document") {
+        openDialog("Delete document?", `<p><strong>${esc(row.title)}</strong></p><p>This removes the document from the site for everyone. It cannot remove copies already downloaded or retained in backups.</p>
+          <form id="delete-document-form" data-document="${row.id}" data-revision="${row.revision}"><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Yes, delete document</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+        dialog.querySelector('[data-action="close-dialog"].wide').focus();
+      } else editDocument(row);
+      return;
+    },
+    "open-document": async (control, action) => {
+      const row = state.documents?.find(document => document.id === Number(control.dataset.document));
+      if (!row) return;
+      control.disabled = true;
+      try {
+        if (action === "open-document") await openDocument(row);
+        else await downloadDocument(row);
+      }
+      finally { if (control.isConnected) control.disabled = false; }
+      return;
+    },
+    "install-app": async (control, action) => {
+      openDialog("Add CABC to your iPhone", `<ol class="install-steps"><li>Open the club website in <strong>Safari</strong> on your iPhone.</li><li>Open <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>. You may need to scroll through the actions.</li><li>If offered, turn on <strong>Open as Web App</strong>, then tap <strong>Add</strong>.</li></ol><p class="small-note">Use the new CABC Calendar icon to open the calendar. Sign in when asked. An internet connection is required; registrations are never queued offline. A fresh launch may require signing in again.</p>${button("Done", "close-dialog", "primary wide")}`);
+      return;
+    },
+    "close-dialog": async (control, action) => {
+      if (dialog.dataset.passwordPending === "true" || dialog.dataset.memberPending === "true" || dialog.dataset.gamePending === "true" || state.schedulingPending) return;
+      dialog.close(); return;
+    },
+    "preview": async (control, action) => {
+      control.disabled = true; await enter(await api("/preview", "POST", { role: action === "preview-admin" ? "admin" : "member" })); return;
+    },
+    "logout": async (control, action) => {
+      await api("/logout", "POST", {});
+      clearIdentity(); location.hash = "#login";
+      return;
+    },
+    "export-games": async (control, action) => {
+      const token = sessionIdentity();
+      if (!token) return;
+      control.disabled = true; control.textContent = "Exporting…";
+      try {
+        const file = await api("/calendar/export.ics", "GET", undefined, "blob");
+        if (sessionIdentity() !== token) return; // Do not download after a logout/account change.
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url; link.download = "cabc-my-games.ics";
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        toast("Calendar file downloaded. Imported games will not update automatically.");
+      } finally { control.textContent = "Export my games"; }
+      return;
+    },
+    "print-roster": async (control, action) => {
+      document.body.classList.remove("printing-dancecard"); window.print(); return;
+    },
+    "print-dancecard": async (control, action) => {
+      printDancecard(state.view ? wildcardById(state.view) : null, state.view === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return;
+    },
+    "previous": async (control, action) => {
+      if (action === "today") { state.month = null; state.selected = null; }
+      if (action === "previous" || action === "next") {
+        const months = state.calendar.months;
+        const index = months.indexOf(state.month) + (action === "next" ? 1 : -1);
+        if (!months[index]) return;
+        state.month = months[index]; state.selected = null;
+      }
+      await loadCalendar(); return;
+    },
+    "add-date": async (control, action) => {
+      openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
+    },
+    "delete-from-edit": async (control, action) => {
+      // Hand over to the usual confirmation: same game, same place to return to afterwards.
+      if (dialog.dataset.gamePending === "true") return;
+      control.disabled = true;
+      try { await manageGame("delete-game"); } finally { if (control.isConnected) control.disabled = false; }
+      return;
+    },
+    "edit-game": async (control, action) => {
+      control.disabled = true;
+      try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
+    },
+    "add-member": async (control, action) => {
+      openDialog("Add a member", `<form id="member-form"><label>Full name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label><label>Email<input name="email" type="email" required maxlength="180" autocomplete="off"></label><label>Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><p class="small-note">Use at least 12 characters. Share the credentials privately with the member.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Create member</button></form>`);
+    },
+    "deactivate-member": async (control, action) => {
+      control.disabled = true; await chooseDeactivation();
+    },
+    "acting-reset": async (control, action) => {
+      if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
+      state.actingMemberId = null;
+      state.generation++; drawCalendar(); return;
+    },
+    "roster-select": async (control, action) => {
+      state.rosterSelected = control.dataset.key;
+      drawRoster();
+      const box = document.querySelector("#roster-detail");
+      scrollToPane(box);
+      const identity = sessionIdentity(), key = state.rosterSelected;
+      if (!state.rosterCalendar) {
+        try {
+          const calendar = await api("/calendar");
+          if (sessionIdentity() === identity) { state.rosterCalendar = calendar; if (state.rosterSelected === key) drawRosterDetail(); }
+        } catch { /* the count is optional */ }
+      }
+      return;
+    },
+    "roster-act-for": async (control, action) => {
+      const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
+      if (state.user.role !== "admin" || !member || member.id == null || state.schedulingPending) return;
+      state.actingMemberId = member.id; state.generation++;
+      if (action === "roster-act-for") { state.view = null; state.selected = null; state.pane = emptyPane(); state.calendar = null; }
+      location.hash = action === "roster-act-for" ? "#calendar" : "#profile";
+      return;
+    },
+    "find-dates-together": async (control, action) => {
+      const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
+      if (!member || member.id == null) return;
+      state.openPartnerId = member.id; state.view = "open"; state.pane = emptyPane(); state.partnerPrefill = null;
+      location.hash = "#calendar";
+      return;
+    },
+    "edit-cancel": async (control, action) => {
+      state.pane.edit = state.pane.date = null; drawCalendar(); return;
+    },
+    "pane-select": async (control, action) => {
+      await selectPaneDate(control.dataset.jump); return;
+    },
+    "wildcard-jump": async (control, action) => {
+      const jump = control.dataset.jump;
+      // From Open Dates with a possible partner chosen, the registration pane opens with that partner selected.
+      state.partnerPrefill = state.view === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
+      state.view = null;
+      state.month = jump.slice(0, 7); state.selected = jump;
+      await loadCalendar();
+      if (isPhone()) scrollToPane(app.querySelector(".dance-card"));
+      else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
+      return;
+    },
+    "cancel": async (control, action) => {
+      const game = state.calendar.games.find(g => g.date === state.selected);
+      const own = state.calendar.entries.find(e => e.game_id === game.id && e.member_id === schedulingMember().id);
+      const teamed = (state.calendar.teams || []).some(team => team.game_id === game.id && team.memberIds.includes(schedulingMember().id));
+      const partnerNote = own?.partner_id && !partnerWildcardType(own.partner_id) ? " The partner will remain registered and be listed as looking for a partner." : "";
+      openDialog(actingForMember() ? `Cancel registration for ${esc(schedulingMember().name)}?` : "Cancel your registration?", `<p>${actingForMember() ? esc(schedulingMember().name) : "You"} will be removed from the game on ${dateLabel(game.date)}.${partnerNote}${teamed ? " The team will dissolve. The other pair will stay registered together and become available for another team." : ""}</p><form id="cancel-form" data-game="${game.id}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">${actingForMember() ? "Yes, cancel this registration" : "Yes, cancel my registration"}</button>${button("Keep registration", "close-dialog", "quiet wide")}</form>`);
+      dialog.querySelector('[data-action="close-dialog"].wide').focus();
+    },
+    "leave-team": async (control, action) => {
+      const game = state.calendar.games.find(g => g.date === state.selected);
+      const team = state.calendar.teams.find(t => t.game_id === game.id && t.memberIds.includes(schedulingMember().id));
+      if (!team) return;
+      openDialog(actingForMember() ? `Dissolve ${esc(schedulingMember().name)}’s team?` : "Leave your team?", `<p>This dissolves the team. Both pairs will remain registered and become available to form new teams.</p><form id="leave-team-form" data-game="${game.id}" data-team="${esc(team.id)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Yes, leave team</button>${button("Keep team", "close-dialog", "quiet wide")}</form>`);
+      dialog.querySelector('[data-action="close-dialog"].wide').focus();
+    },
+  };
+  ACTIONS["about"] = ACTIONS["home"];
+  ACTIONS["help"] = ACTIONS["home"];
+  ACTIONS["login"] = ACTIONS["home"];
+  ACTIONS["documents"] = ACTIONS["home"];
+  ACTIONS["calendar"] = ACTIONS["home"];
+  ACTIONS["profile"] = ACTIONS["home"];
+  ACTIONS["roster"] = ACTIONS["home"];
+  ACTIONS["edit-document"] = ACTIONS["upload-document"];
+  ACTIONS["delete-document"] = ACTIONS["upload-document"];
+  ACTIONS["download-document"] = ACTIONS["open-document"];
+  ACTIONS["next"] = ACTIONS["previous"];
+  ACTIONS["today"] = ACTIONS["previous"];
+  ACTIONS["retry"] = ACTIONS["previous"];
+  ACTIONS["delete-game"] = ACTIONS["edit-game"];
+  ACTIONS["roster-edit-details"] = ACTIONS["roster-act-for"];
+  ACTIONS["own-date-jump"] = ACTIONS["wildcard-jump"];
   document.addEventListener("click", async (event) => {
     if (state.schedulingPending) { event.preventDefault(); return; }
     const date = event.target.closest("[data-date]");
@@ -895,151 +1079,8 @@
     if (!control || control.disabled) return;
     const action = control.dataset.action;
     try {
-      if (["home", "about", "help", "login", "documents", "calendar", "profile", "roster"].includes(action)) { location.hash = `#${action}`; return; }
-      if (action === "documents-back") { route(); return; }
-      if (action === "documents-retry") { await loadDocuments(); return; }
-      if (["upload-document", "edit-document", "delete-document"].includes(action)) {
-        if (state.user?.role !== "admin") return;
-        const row = state.documents?.find(document => document.id === Number(control.dataset.document));
-        if (action !== "upload-document" && !row) return;
-        if (action === "delete-document") {
-          openDialog("Delete document?", `<p><strong>${esc(row.title)}</strong></p><p>This removes the document from the site for everyone. It cannot remove copies already downloaded or retained in backups.</p>
-            <form id="delete-document-form" data-document="${row.id}" data-revision="${row.revision}"><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide">Yes, delete document</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-          dialog.querySelector('[data-action="close-dialog"].wide').focus();
-        } else editDocument(row);
-        return;
-      }
-      if (["open-document", "download-document"].includes(action)) {
-        const row = state.documents?.find(document => document.id === Number(control.dataset.document));
-        if (!row) return;
-        control.disabled = true;
-        try {
-          if (action === "open-document") await openDocument(row);
-          else await downloadDocument(row);
-        }
-        finally { if (control.isConnected) control.disabled = false; }
-        return;
-      }
-      if (action === "install-app") {
-        openDialog("Add CABC to your iPhone", `<ol class="install-steps"><li>Open the club website in <strong>Safari</strong> on your iPhone.</li><li>Open <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>. You may need to scroll through the actions.</li><li>If offered, turn on <strong>Open as Web App</strong>, then tap <strong>Add</strong>.</li></ol><p class="small-note">Use the new CABC Calendar icon to open the calendar. Sign in when asked. An internet connection is required; registrations are never queued offline. A fresh launch may require signing in again.</p>${button("Done", "close-dialog", "primary wide")}`);
-        return;
-      }
-      if (action === "close-dialog") {
-        if (dialog.dataset.passwordPending === "true" || dialog.dataset.memberPending === "true" || dialog.dataset.gamePending === "true" || state.schedulingPending) return;
-        dialog.close(); return;
-      }
-      if (action.startsWith("preview-")) {
-        control.disabled = true; await enter(await api("/preview", "POST", { role: action === "preview-admin" ? "admin" : "member" })); return;
-      }
-      if (action === "logout") {
-        await api("/logout", "POST", {});
-        clearIdentity(); location.hash = "#login";
-        return;
-      }
-      if (action === "export-games") {
-        const token = sessionIdentity();
-        if (!token) return;
-        control.disabled = true; control.textContent = "Exporting…";
-        try {
-          const file = await api("/calendar/export.ics", "GET", undefined, "blob");
-          if (sessionIdentity() !== token) return; // Do not download after a logout/account change.
-          const url = URL.createObjectURL(file);
-          const link = document.createElement("a");
-          link.href = url; link.download = "cabc-my-games.ics";
-          document.body.append(link); link.click(); link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 60000);
-          toast("Calendar file downloaded. Imported games will not update automatically.");
-        } finally { control.textContent = "Export my games"; }
-        return;
-      }
-      if (action === "print-roster") { document.body.classList.remove("printing-dancecard"); window.print(); return; }
-      if (action === "print-dancecard") { printDancecard(state.view ? wildcardById(state.view) : null, state.view === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return; }
-      if (["previous", "next", "today", "retry"].includes(action)) {
-        if (action === "today") { state.month = null; state.selected = null; }
-        if (action === "previous" || action === "next") {
-          const months = state.calendar.months;
-          const index = months.indexOf(state.month) + (action === "next" ? 1 : -1);
-          if (!months[index]) return;
-          state.month = months[index]; state.selected = null;
-        }
-        await loadCalendar(); return;
-      }
-      if (action === "add-date") openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
-      if (action === "delete-from-edit") {
-        // Hand over to the usual confirmation: same game, same place to return to afterwards.
-        if (dialog.dataset.gamePending === "true") return;
-        control.disabled = true;
-        try { await manageGame("delete-game"); } finally { if (control.isConnected) control.disabled = false; }
-        return;
-      }
-      if (action === "edit-game" || action === "delete-game") {
-        control.disabled = true;
-        try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
-      }
-      if (action === "add-member") openDialog("Add a member", `<form id="member-form"><label>Full name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label><label>Email<input name="email" type="email" required maxlength="180" autocomplete="off"></label><label>Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><p class="small-note">Use at least 12 characters. Share the credentials privately with the member.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Create member</button></form>`);
-      if (action === "deactivate-member") { control.disabled = true; await chooseDeactivation(); }
-      if (action === "acting-reset") {
-        if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
-        state.actingMemberId = null;
-        state.generation++; drawCalendar(); return;
-      }
-      if (action === "roster-select") {
-        state.rosterSelected = control.dataset.key;
-        drawRoster();
-        const box = document.querySelector("#roster-detail");
-        scrollToPane(box);
-        const identity = sessionIdentity(), key = state.rosterSelected;
-        if (!state.rosterCalendar) {
-          try {
-            const calendar = await api("/calendar");
-            if (sessionIdentity() === identity) { state.rosterCalendar = calendar; if (state.rosterSelected === key) drawRosterDetail(); }
-          } catch { /* the count is optional */ }
-        }
-        return;
-      }
-      if (action === "roster-act-for" || action === "roster-edit-details") {
-        const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
-        if (state.user.role !== "admin" || !member || member.id == null || state.schedulingPending) return;
-        state.actingMemberId = member.id; state.generation++;
-        if (action === "roster-act-for") { state.view = null; state.selected = null; state.pane = emptyPane(); state.calendar = null; }
-        location.hash = action === "roster-act-for" ? "#calendar" : "#profile";
-        return;
-      }
-      if (action === "find-dates-together") {
-        const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
-        if (!member || member.id == null) return;
-        state.openPartnerId = member.id; state.view = "open"; state.pane = emptyPane(); state.partnerPrefill = null;
-        location.hash = "#calendar";
-        return;
-      }
-      if (action === "edit-cancel") { state.pane.edit = state.pane.date = null; drawCalendar(); return; }
-      if (action === "pane-select") { await selectPaneDate(control.dataset.jump); return; }
-      if (action === "wildcard-jump" || action === "own-date-jump") {
-        const jump = control.dataset.jump;
-        // From Open Dates with a possible partner chosen, the registration pane opens with that partner selected.
-        state.partnerPrefill = state.view === "open" && state.openPartnerId ? { date: jump, memberId: state.openPartnerId } : null;
-        state.view = null;
-        state.month = jump.slice(0, 7); state.selected = jump;
-        await loadCalendar();
-        if (isPhone()) scrollToPane(app.querySelector(".dance-card"));
-        else app.querySelector(`.calendar-grid [data-date="${state.selected}"]`).focus({ preventScroll: true });
-        return;
-      }
-      if (action === "cancel") {
-        const game = state.calendar.games.find(g => g.date === state.selected);
-        const own = state.calendar.entries.find(e => e.game_id === game.id && e.member_id === schedulingMember().id);
-        const teamed = (state.calendar.teams || []).some(team => team.game_id === game.id && team.memberIds.includes(schedulingMember().id));
-        const partnerNote = own?.partner_id && !partnerWildcardType(own.partner_id) ? " The partner will remain registered and be listed as looking for a partner." : "";
-        openDialog(actingForMember() ? `Cancel registration for ${esc(schedulingMember().name)}?` : "Cancel your registration?", `<p>${actingForMember() ? esc(schedulingMember().name) : "You"} will be removed from the game on ${dateLabel(game.date)}.${partnerNote}${teamed ? " The team will dissolve. The other pair will stay registered together and become available for another team." : ""}</p><form id="cancel-form" data-game="${game.id}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">${actingForMember() ? "Yes, cancel this registration" : "Yes, cancel my registration"}</button>${button("Keep registration", "close-dialog", "quiet wide")}</form>`);
-        dialog.querySelector('[data-action="close-dialog"].wide').focus();
-      }
-      if (action === "leave-team") {
-        const game = state.calendar.games.find(g => g.date === state.selected);
-        const team = state.calendar.teams.find(t => t.game_id === game.id && t.memberIds.includes(schedulingMember().id));
-        if (!team) return;
-        openDialog(actingForMember() ? `Dissolve ${esc(schedulingMember().name)}’s team?` : "Leave your team?", `<p>This dissolves the team. Both pairs will remain registered and become available to form new teams.</p><form id="leave-team-form" data-game="${game.id}" data-team="${esc(team.id)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Yes, leave team</button>${button("Keep team", "close-dialog", "quiet wide")}</form>`);
-        dialog.querySelector('[data-action="close-dialog"].wide').focus();
-      }
+      const handler = ACTIONS[action.startsWith("preview-") ? "preview" : action];
+      if (handler) await handler(control, action);
     } catch (error) { toast(error.message); }
     finally { if (control.isConnected) control.disabled = false; }
   });
