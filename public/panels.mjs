@@ -89,7 +89,7 @@ export function createPanels(host) {
       const partner = options.find(o => o.member.id === state.openPartnerId);
       if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
     }
-    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.pane.date) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
+    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc([eventLine(g) || "Pairs", g.guestsAllowed === false ? "No guests" : ""].filter(Boolean).join(" · "))}</span><span class="jump-members">Not registered yet</span>`, state.pane.date) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
       <p class="small-note">${note}</p>`;
   }
   // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
@@ -100,7 +100,7 @@ export function createPanels(host) {
     if (!Array.isArray(state.calendar.upcomingGames))
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
-    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || "", g.guestsAllowed === false ? "No guests" : ""].filter(Boolean).join(" · "))}</span>`;
+    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || "", g.guestsAllowed === false ? "No guests" : "Guests allowed"].filter(Boolean).join(" · "))}</span>`;
     return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.pane.date) : '<p class="empty-copy">No upcoming games of this type.</p>'}
       <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }
