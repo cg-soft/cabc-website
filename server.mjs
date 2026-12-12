@@ -215,6 +215,419 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       teamCount: new Set(teams.map(t => `${t.game_id}:${t.team_id}`)).size, canDeactivate,
       revision: hashToken(JSON.stringify({ member, date, games, entries, teams })) };
   }
+  // Every API route: methods, path (string or RegExp), whether sign-in is required, and the handler.
+  // Handlers receive the request context; regex routes also receive the match.
+  const ROUTES = [
+    { methods: ["GET"], path: "/api/version", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      return reply(200, { version: VERSION, startedAt: SERVER_STARTED_AT });
+    } },
+    { methods: ["GET"], path: "/api/config", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      return reply(200, { preview, today: today(), version: VERSION, rememberDevice: !preview });
+    } },
+    { methods: ["POST"], path: "/api/login", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      limit(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      if (body.rememberDevice !== undefined && typeof body.rememberDevice !== "boolean")
+        throw new HttpError(400, "Choose whether to remember this device.");
+      const remembered = !preview && body.rememberDevice === true;
+      if (password.length > 128 || email.length > 180) throw new HttpError(400, "Invalid email or password.");
+      const member = db.prepare("SELECT * FROM members WHERE email=?").get(email);
+      const valid = passwordMatches(password, member?.password || dummy);
+      if (!member || !valid || member.active !== 1) throw new HttpError(401, "Email or password is incorrect.");
+      const result = transaction(db, () => {
+        const current = db.prepare("SELECT * FROM members WHERE id=?").get(member.id);
+        if (!current || current.password !== member.password) throw new HttpError(401, "Email or password is incorrect.");
+        const old = cookieToken(req);
+        if (old) db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(old));
+        const created = session(current, remembered);
+        db.prepare("INSERT INTO login_history(created_at,member_id,member_name,member_email,remembered) VALUES(?,?,?,?,?)")
+            .run(new Date().toISOString(), current.id, current.name, current.email, remembered ? 1 : 0);
+        return created;
+      });
+      if (!preview) res.setHeader("Set-Cookie", cookieHeader(remembered ? result.token : ""));
+      // Remembered credentials stay HttpOnly, never in JS or persistent storage.
+      return reply(200, remembered
+        ? { member: result.member, remembered: true, csrfToken: csrfToken(result.token) }
+        : { ...result, remembered: false });
+    } },
+    { methods: ["POST"], path: "/api/preview", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      if (!preview) throw new HttpError(404, "Not found.");
+      limit(req);
+      const email = body.role === "admin" ? "admin@preview.invalid" : "member@preview.invalid";
+      return reply(200, transaction(db, () => session(db.prepare("SELECT * FROM members WHERE email=?").get(email))));
+    } },
+    { methods: ["POST"], path: "/api/email/opt-out", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      limit(req);
+      if (!/^[a-f0-9]{64}$/.test(body.token || "")) throw new HttpError(400, "This email link is invalid.");
+      transaction(db, () => {
+        const pref = db.prepare("SELECT member_id FROM notification_preferences WHERE token=?").get(body.token);
+        if (!pref) throw new HttpError(410, "This email link is no longer valid. Sign in to change Email notifications.");
+        setPreference(db, pref.member_id, false);
+      });
+      return reply(200, { ok: true });
+    } },
+    { methods: ["GET"], path: "/api/session", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      return reply(200, { member: user, remembered: cookieAuth(req),
+        ...(cookieAuth(req) ? { csrfToken: csrfToken(requestToken(req)) } : {}) });
+    } },
+    { methods: ["GET", "PATCH"], path: "/api/email/preferences", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const enabled = transaction(db, () => {
+        const actor = auth(req);
+        const target = profileTarget(actor, body.memberId);
+        if (req.method === "PATCH") {
+          if (typeof body.enabled !== "boolean") throw new HttpError(400, "Choose whether to receive email notifications.");
+          setPreference(db, target.id, body.enabled);
+          if (target.delegated) auditProfile(db, actor, target, "email-preferences", body.enabled ? "on" : "off");
+        }
+        return !!preference(db, target.id).enabled;
+      });
+      return reply(200, { enabled });
+    } },
+    { methods: ["GET", "PATCH"], path: "/api/profile", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const requested = req.method === "GET"
+        ? (url.searchParams.get("memberId") ? Number(url.searchParams.get("memberId")) : undefined) : body.memberId;
+      const result = transaction(db, () => {
+        const actor = auth(req);
+        const target = profileTarget(actor, requested);
+        if (req.method === "PATCH") {
+          const changed = saveContact(db, target.id, validateContact(body));
+          if (target.delegated && changed.length) auditProfile(db, actor, target, "contact-details", changed.join(", "));
+        }
+        return { member: { id: target.id, name: target.name, email: target.email }, delegated: target.delegated,
+          contact: readContact(db, target.id), emailEnabled: !!preference(db, target.id).enabled };
+      });
+      return reply(200, result);
+    } },
+    { methods: ["GET"], path: "/api/roster", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      // Any signed-in member may read the active roster; inactive members are administrator-only.
+      return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
+    } },
+    { methods: ["GET"], path: "/api/members/manage", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      return reply(200, { members: db.prepare("SELECT id,name,email,role,active FROM members ORDER BY active DESC,name,email").all() });
+    } },
+    { methods: ["POST"], path: /^\/api\/members\/(\d+)\/password$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const id = Number(match[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Choose a valid member.");
+      if (id === user.id) throw new HttpError(400, "Use Change password for your own account.");
+      const target = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(id);
+      if (!target) throw new HttpError(404, "Member not found.");
+      if (target.active !== 1 || wildcardType(target.name))
+        throw new HttpError(400, "Choose an active member, not a placeholder account.");
+      const { currentPassword, newPassword, confirmPassword } = body;
+      if (body.confirm !== true) throw new HttpError(400, "Confirm the selected member's password reset.");
+      if (typeof currentPassword !== "string" || currentPassword.length < 1 || currentPassword.length > 128)
+        throw new HttpError(400, "Enter your administrator password.");
+      if (typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128)
+        throw new HttpError(400, "Use a new password of 12 to 128 characters.");
+      if (typeof confirmPassword !== "string" || confirmPassword !== newPassword)
+        throw new HttpError(400, "The new passwords do not match.");
+      passwordLimit(user.id);
+      const actorPassword = db.prepare("SELECT password FROM members WHERE id=?").get(user.id)?.password;
+      if (!actorPassword || !passwordMatches(currentPassword, actorPassword))
+        throw new HttpError(400, "Your administrator password is incorrect.");
+      const replacement = passwordHash(newPassword);
+      transaction(db, () => {
+        // Recheck identity, role, credentials and target status under the lock.
+        const actor = auth(req); admin(actor);
+        if (db.prepare("SELECT password FROM members WHERE id=?").get(actor.id)?.password !== actorPassword)
+          throw new HttpError(409, "Your account changed. Please sign in again before retrying.");
+        const current = db.prepare("SELECT name,active FROM members WHERE id=?").get(id);
+        if (!current || current.active !== 1 || wildcardType(current.name))
+          throw new HttpError(409, "This member changed. Close the form and select the member again.");
+        db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        auditProfile(db, actor, { id, name: current.name }, "password-reset");
+      });
+      passwordAttempts.delete(user.id);
+      return reply(200, { ok: true });
+    } },
+    { methods: ["GET", "POST"], path: /^\/api\/members\/(\d+)\/deactivate$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const id = Number(match[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Choose a valid member.");
+      if (req.method === "GET") return reply(200, transaction(db, () => { admin(auth(req)); return deactivationPlan(id); }));
+      if (body.confirm !== true || typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision))
+        throw new HttpError(400, "Review the member and confirm deactivation first.");
+      const result = transaction(db, () => {
+        const actor = auth(req); admin(actor);
+        const plan = deactivationPlan(id);
+        if (plan.member.active === 0) return { ok: true, alreadyInactive: true, self: id === actor.id };
+        if (!plan.canDeactivate) throw new HttpError(409, "You cannot deactivate the last active administrator.");
+        if (plan.revision !== body.revision) throw new HttpError(409, "This member or their registrations changed. Review deactivation again.");
+        const notificationSnapshots = plan.games.map(game => ({ game, before: entrySnapshot(db, game.id) }));
+        // Remove future relationships before changing status. Existing team
+        // triggers dissolve affected teams, leaving unaffected pairs intact.
+        db.prepare("UPDATE entries SET partner_id=NULL WHERE partner_id=? AND game_id IN (SELECT id FROM games WHERE date>=?)").run(id, plan.today);
+        db.prepare("DELETE FROM entries WHERE member_id=? AND game_id IN (SELECT id FROM games WHERE date>=?)").run(id, plan.today);
+        db.prepare("UPDATE members SET active=0,deactivated_at=?,deactivated_by=? WHERE id=?")
+          .run(new Date().toISOString(), actor.id, id);
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        for (const snapshot of notificationSnapshots)
+          queueChanges(db, { ...snapshot, after: entrySnapshot(db, snapshot.game.id), actor });
+        return { ok: true, self: id === actor.id, registrationCount: plan.registrationCount, teamCount: plan.teamCount };
+      });
+      if (result.self) res.setHeader("Set-Cookie", cookieHeader());
+      return reply(200, result);
+    } },
+    { methods: ["GET"], path: "/api/calendar/export.ics", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
+        .all(user.id, today());
+      if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
+      const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, acbl_game_type }, ""), directing: wildcardType(partnerName) === "director" })));
+      res.writeHead(200, {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="cabc-my-games.ics"',
+        "Cache-Control": "private, no-store"
+      });
+      res.end(content);
+      return;
+    } },
+    { methods: ["POST"], path: "/api/password", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const { currentPassword, newPassword, confirmPassword } = body;
+      if (typeof currentPassword !== "string" || currentPassword.length < 1 || currentPassword.length > 128)
+        throw new HttpError(400, "Enter your current password.");
+      if (typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128)
+        throw new HttpError(400, "Use a new password of 12 to 128 characters.");
+      if (typeof confirmPassword !== "string" || confirmPassword !== newPassword)
+        throw new HttpError(400, "The new passwords do not match.");
+      if (newPassword === currentPassword)
+        throw new HttpError(400, "Choose a new password different from your current password.");
+      passwordLimit(user.id);
+      const member = db.prepare("SELECT password FROM members WHERE id=?").get(user.id);
+      if (!member || !passwordMatches(currentPassword, member.password))
+        throw new HttpError(400, "Your current password is incorrect.");
+      const replacement = passwordHash(newPassword);
+      transaction(db, () => {
+        // Recheck the session and old hash under the write lock: another process
+        // may have reset the password while this request was being verified.
+        auth(req);
+        const changed = db.prepare("UPDATE members SET password=? WHERE id=? AND password=?")
+          .run(replacement, user.id, member.password);
+        if (changed.changes !== 1)
+          throw new HttpError(409, "Your account changed. Please sign in again before retrying.");
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(user.id);
+      });
+      passwordAttempts.delete(user.id);
+      res.setHeader("Set-Cookie", cookieHeader());
+      return reply(200, { ok: true });
+    } },
+    { methods: ["POST"], path: "/api/logout", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      transaction(db, () => {
+        auth(req);
+        for (const token of new Set([requestToken(req), cookieToken(req)].filter(Boolean)))
+          db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(token));
+      });
+      res.setHeader("Set-Cookie", cookieHeader());
+      return reply(200, { ok: true });
+    } },
+    { methods: ["GET"], path: "/api/calendar", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const requested = url.searchParams.get("month");
+      if (requested !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) throw new HttpError(400, "Choose a valid month.");
+      const currentDate = today();
+      const months = db.prepare("SELECT DISTINCT substr(date,1,7) AS month FROM games WHERE date>=? ORDER BY month")
+        .all(currentDate).map(row => row.month);
+      const month = months.includes(requested) ? requested : (months[0] || null);
+      const games = month ? db.prepare("SELECT * FROM games WHERE date LIKE ? ORDER BY date").all(`${month}-%`) : [];
+      const wildcardRows = wildcardMembers();
+      const wildcardIdList = wildcardRows.map(row => row.id);
+      const notWildcardOwned = wildcardIdList.length
+        ? ` AND e.member_id NOT IN (${wildcardIdList.map(() => "?").join(",")})` : "";
+      const entries = month ? db.prepare(`SELECT e.game_id,e.member_id,e.partner_id,m.name FROM entries e JOIN members m ON m.id=e.member_id JOIN games g ON g.id=e.game_id WHERE g.date LIKE ?${notWildcardOwned} ORDER BY m.name`)
+        .all(`${month}-%`, ...wildcardIdList) : [];
+      // Only names and IDs needed for partnership selection, never member emails.
+      const members = db.prepare("SELECT id,name,active FROM members ORDER BY name").all();
+      // Placeholder schedules cover every upcoming month, not just the displayed one.
+      const wildcards = wildcardRows.map(row => ({
+        id: row.id, name: row.name, type: wildcardType(row.name),
+        schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
+          .all(row.id, currentDate, ...wildcardIdList)
+      }));
+      // Members get only their own assignments. Administrators can switch the
+      // existing Acting for selector without another request or identity change.
+      const memberAssignments = db.prepare(`SELECT g.id AS gameId,g.date,g.time,
+        g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,
+        e.partner_id AS partnerId,p.name AS partnerName,t.team_id AS teamId
+        FROM entries e JOIN games g ON g.id=e.game_id
+        LEFT JOIN members p ON p.id=e.partner_id
+        LEFT JOIN team_members t ON t.game_id=e.game_id AND t.member_id=e.member_id
+        WHERE g.date>=?${notWildcardOwned}${user.role === "admin" ? "" : " AND e.member_id=?"}
+        ORDER BY g.date,g.time,g.id,e.member_id`)
+        .all(currentDate, ...wildcardIdList, ...(user.role === "admin" ? [] : [user.id]));
+      // Every upcoming game, so the Open Dates view can list dates a member has not registered for.
+      const upcomingGames = db.prepare("SELECT id AS gameId,date,time,name AS gameName,event_type AS eventType,acbl_game_type FROM games WHERE date>=? ORDER BY date,time,id").all(currentDate);
+      // Who has any entry on each upcoming game (no partner details), so Open Dates can suggest partners with matching open dates.
+      const upcomingEntries = db.prepare(`SELECT e.game_id AS gameId,e.member_id AS memberId FROM entries e JOIN games g ON g.id=e.game_id WHERE g.date>=?${notWildcardOwned}`)
+        .all(currentDate, ...wildcardIdList);
+      const teamRows = month ? db.prepare("SELECT t.game_id,t.team_id,t.member_id FROM team_members t JOIN games g ON g.id=t.game_id WHERE g.date LIKE ? ORDER BY t.team_id,t.member_id").all(`${month}-%`) : [];
+      const groups = new Map();
+      for (const row of teamRows) {
+        const key = `${row.game_id}:${row.team_id}`;
+        if (!groups.has(key)) groups.set(key, { id: row.team_id, game_id: row.game_id, memberIds: [] });
+        groups.get(key).memberIds.push(row.member_id);
+      }
+      const registrationRevisions = user.role === "admin"
+        ? Object.fromEntries(games.filter(g => g.date >= currentDate).map(g => [g.id, gamePlan(g.id).revision])) : undefined;
+      return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, upcomingGames, upcomingEntries, user, today: currentDate, registrationRevisions });
+    } },
+    { methods: ["POST", "DELETE"], path: /^\/api\/games\/(\d+)\/team$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const gameId = Number(match[1]);
+      transaction(db, () => {
+        const context = schedulingTarget(req, body, gameId);
+        const user = context.target;
+        if (game(gameId).event_type !== "teams") throw new HttpError(409, "This date is a pairs event, not a team event.");
+        if (req.method === "DELETE") {
+          if (typeof body.teamId !== "string") throw new HttpError(400, "Choose your current team.");
+          const current = db.prepare("SELECT team_id FROM team_members WHERE game_id=? AND member_id=?").get(gameId, user.id);
+          if (!current || current.team_id !== body.teamId)
+            throw new HttpError(409, "Your team changed. Refresh the calendar and try again.");
+          db.prepare("DELETE FROM team_members WHERE game_id=? AND team_id=?").run(gameId, current.team_id);
+        } else {
+          const { pairMemberId, pairPartnerId, ownPartnerId } = body;
+          if (![pairMemberId, pairPartnerId, ownPartnerId].every(id => Number.isSafeInteger(id) && id > 0))
+            throw new HttpError(400, "Choose an available registered pair.");
+          const own = completePair(gameId, user.id);
+          const other = completePair(gameId, pairMemberId);
+          if (own[1] !== ownPartnerId || other[1] !== pairPartnerId)
+            throw new HttpError(409, "A partnership changed. Refresh the calendar and choose again.");
+          const ids = [...own, ...other];
+          const markerIds = new Set(wildcardMembers().map(w => w.id));
+          // Distinct real members are required; two members may each bring a guest
+          // represented by the same placeholder.
+          const realIds = ids.filter(id => !markerIds.has(id));
+          if (new Set(realIds).size !== realIds.length) throw new HttpError(400, "Choose a different pair to form a four-person team.");
+          const occupied = db.prepare("SELECT member_id FROM team_members WHERE game_id=? AND member_id IN (?,?,?,?)").all(gameId, ...ids);
+          if (occupied.length) throw new HttpError(409, "One of these pairs is already on a team. Refresh the calendar and choose again.");
+          const teamId = randomBytes(16).toString("hex");
+          const insert = db.prepare("INSERT INTO team_members(game_id,member_id,team_id) VALUES(?,?,?)");
+          for (const id of realIds) insert.run(gameId, id, teamId);
+        }
+        auditScheduling(context, gameId, req.method === "DELETE" ? "leave-team" : "form-team");
+      });
+      return reply(200, { ok: true });
+    } },
+    { methods: ["GET", "PATCH", "DELETE"], path: /^\/api\/games\/(\d+)\/manage$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const id = Number(match[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Invalid game.");
+      const result = transaction(db, () => {
+        admin(auth(req));
+        const plan = gamePlan(id);
+        if (req.method === "GET") return plan;
+        if (typeof body.revision !== "string" || body.revision !== plan.revision)
+          throw new HttpError(409, "This game or its registrations changed. Close this dialog and reopen it to review the latest game.");
+        if (req.method === "DELETE") {
+          if (body.confirm !== true) throw new HttpError(400, "Confirm deletion of this game.");
+          const before = entrySnapshot(db, id);
+          db.prepare("DELETE FROM team_members WHERE game_id=?").run(id);
+          db.prepare("DELETE FROM entries WHERE game_id=?").run(id);
+          db.prepare("DELETE FROM games WHERE id=?").run(id);
+          queueChanges(db, { game: plan.game, before, after: [], actor: user, cancelledGame: true });
+          return { id, deleted: true };
+        }
+        const name = gameName(body.name);
+        gameDateTime(body.date, body.time);
+        if (body.eventType !== undefined && body.eventType !== plan.game.event_type)
+          throw new HttpError(400, "Event type cannot be changed. Create a new game instead.");
+        if (db.prepare("SELECT id FROM games WHERE date=? AND id<>?").get(body.date, id))
+          throw new HttpError(409, "This playing date already exists.");
+        let gameType = plan.game.acbl_game_type;
+        if (body.gameType !== undefined && body.gameType !== gameType) gameType = cleanGameType(body.gameType);
+        db.prepare("UPDATE games SET name=?,date=?,time=?,acbl_game_type=? WHERE id=?").run(name, body.date, body.time, gameType, id);
+        return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
+      });
+      return reply(200, result);
+    } },
+    { methods: ["POST"], path: /^\/api\/games\/(\d+)\/name$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const name = gameName(body.name);
+      const row = transaction(db, () => {
+        admin(auth(req));
+        const current = game(Number(match[1]));
+        db.prepare("UPDATE games SET name=? WHERE id=?").run(name, current.id);
+        return current;
+      });
+      return reply(200, { id: row.id, name });
+    } },
+    { methods: ["POST"], path: /^\/api\/games\/(\d+)\/entry$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const gameId = Number(match[1]);
+      const partner = body.partnerId === null ? null : Number(body.partnerId);
+      if (partner !== null && (!Number.isSafeInteger(partner) || partner <= 0))
+        throw new HttpError(400, "Choose a different available member.");
+      transaction(db, () => {
+        const context = schedulingTarget(req, body, gameId);
+        const user = context.target;
+        if (partner === user.id) throw new HttpError(400, "Choose a different available member.");
+        const notificationGame = game(gameId), notificationBefore = entrySnapshot(db, gameId);
+        const current = db.prepare("SELECT * FROM entries WHERE game_id=? AND member_id=?").get(gameId, user.id);
+        if (current?.partner_id) throw new HttpError(409, "You already have a partner for this date.");
+        let partnerIsPlaceholder = false;
+        if (partner !== null) {
+          const partnerMember = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(partner);
+          if (!partnerMember || partnerMember.active !== 1) throw new HttpError(409, "That member is no longer available. Choose another partner.");
+          const type = wildcardType(partnerMember.name);
+          if (type === "director") admin(context.actor);
+          partnerIsPlaceholder = !!type;
+          if (partnerIsPlaceholder) {
+            // Overbookable placeholder: the assignment is stored once, from the
+            // real member to the placeholder. Remove any legacy reciprocal row
+            // this placeholder owns so the assignment cannot be stored twice.
+            db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=? AND (partner_id IS NULL OR partner_id=?)").run(gameId, partner, user.id);
+          } else if (db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(gameId, partner)?.partner_id) {
+            throw new HttpError(409, "That member is no longer available. Choose another partner.");
+          }
+        }
+        const upsert = db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(?,?,?) ON CONFLICT(game_id,member_id) DO UPDATE SET partner_id=excluded.partner_id");
+        upsert.run(gameId, user.id, partner);
+        if (partner !== null && !partnerIsPlaceholder) upsert.run(gameId, partner, user.id);
+        auditScheduling(context, gameId, "register");
+        queueChanges(db, { game: notificationGame, before: notificationBefore, after: entrySnapshot(db, gameId), actor: context.actor });
+      });
+      return reply(200, { ok: true });
+    } },
+    { methods: ["DELETE"], path: /^\/api\/games\/(\d+)\/entry$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      const gameId = Number(match[1]);
+      transaction(db, () => {
+        const context = schedulingTarget(req, body, gameId);
+        const user = context.target;
+        const notificationGame = game(gameId), notificationBefore = entrySnapshot(db, gameId);
+        // Remove legacy reciprocal rows owned by placeholders that point back at
+        // this member, so a cancelled assignment disappears completely.
+        const markerIds = wildcardMembers().map(w => w.id);
+        if (markerIds.length)
+          db.prepare(`DELETE FROM entries WHERE game_id=? AND member_id IN (${markerIds.map(() => "?").join(",")}) AND partner_id=?`).run(gameId, ...markerIds, user.id);
+        db.prepare("UPDATE entries SET partner_id=NULL WHERE game_id=? AND partner_id=?").run(gameId, user.id);
+        db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(gameId, user.id);
+        auditScheduling(context, gameId, "cancel");
+        queueChanges(db, { game: notificationGame, before: notificationBefore, after: entrySnapshot(db, gameId), actor: context.actor });
+      });
+      return reply(200, { ok: true });
+    } },
+    { methods: ["POST"], path: "/api/games", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const name = gameName(body.name);
+      const eventType = body.eventType === undefined ? "pairs" : body.eventType;
+      if (!["pairs", "teams"].includes(eventType)) throw new HttpError(400, "Choose Pairs or Teams.");
+      const gameType = body.gameType === undefined || body.gameType === "" ? DEFAULT_GAME_TYPE : cleanGameType(body.gameType);
+      const date = String(body.date || ""), time = String(body.time || "");
+      const parsed = new Date(`${date}T12:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ||
+          date < today() || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+        throw new HttpError(400, "Choose a current or future date and a valid time.");
+      const result = transaction(db, () => {
+        admin(auth(req));
+        if (db.prepare("SELECT id FROM games WHERE date=?").get(date)) throw new HttpError(409, "This playing date already exists.");
+        return db.prepare("INSERT INTO games(date,time,name,event_type,acbl_game_type) VALUES(?,?,?,?,?)").run(date, time, name, eventType, gameType);
+      });
+      return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, gameType });
+    } },
+    { methods: ["POST"], path: "/api/members", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      return reply(201, { id: transaction(db, () => { admin(auth(req)); return addMember(db, body); }) });
+    } },
+  ];
   const server = http.createServer(async (req, res) => {
     req.cabcResponse = res;
     const reply = (status, data) => {
@@ -268,420 +681,12 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         catch { throw new HttpError(400, "Invalid request."); }
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Invalid request.");
       }
-      if (route === "/api/version" && req.method === "GET")
-        return reply(200, { version: VERSION, startedAt: SERVER_STARTED_AT });
-      if (route === "/api/config" && req.method === "GET")
-        return reply(200, { preview, today: today(), version: VERSION, rememberDevice: !preview });
-      if (route === "/api/login" && req.method === "POST") {
-        limit(req);
-        const email = String(body.email || "").trim().toLowerCase();
-        const password = String(body.password || "");
-        if (body.rememberDevice !== undefined && typeof body.rememberDevice !== "boolean")
-          throw new HttpError(400, "Choose whether to remember this device.");
-        const remembered = !preview && body.rememberDevice === true;
-        if (password.length > 128 || email.length > 180) throw new HttpError(400, "Invalid email or password.");
-        const member = db.prepare("SELECT * FROM members WHERE email=?").get(email);
-        const valid = passwordMatches(password, member?.password || dummy);
-        if (!member || !valid || member.active !== 1) throw new HttpError(401, "Email or password is incorrect.");
-        const result = transaction(db, () => {
-          const current = db.prepare("SELECT * FROM members WHERE id=?").get(member.id);
-          if (!current || current.password !== member.password) throw new HttpError(401, "Email or password is incorrect.");
-          const old = cookieToken(req);
-          if (old) db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(old));
-          const created = session(current, remembered);
-          db.prepare("INSERT INTO login_history(created_at,member_id,member_name,member_email,remembered) VALUES(?,?,?,?,?)")
-              .run(new Date().toISOString(), current.id, current.name, current.email, remembered ? 1 : 0);
-          return created;
-        });
-        if (!preview) res.setHeader("Set-Cookie", cookieHeader(remembered ? result.token : ""));
-        // Remembered credentials stay HttpOnly, never in JS or persistent storage.
-        return reply(200, remembered
-          ? { member: result.member, remembered: true, csrfToken: csrfToken(result.token) }
-          : { ...result, remembered: false });
-      }
-      if (route === "/api/preview" && req.method === "POST") {
-        if (!preview) throw new HttpError(404, "Not found.");
-        limit(req);
-        const email = body.role === "admin" ? "admin@preview.invalid" : "member@preview.invalid";
-        return reply(200, transaction(db, () => session(db.prepare("SELECT * FROM members WHERE email=?").get(email))));
-      }
-      if (route === "/api/email/opt-out" && req.method === "POST") {
-        limit(req);
-        if (!/^[a-f0-9]{64}$/.test(body.token || "")) throw new HttpError(400, "This email link is invalid.");
-        transaction(db, () => {
-          const pref = db.prepare("SELECT member_id FROM notification_preferences WHERE token=?").get(body.token);
-          if (!pref) throw new HttpError(410, "This email link is no longer valid. Sign in to change Email notifications.");
-          setPreference(db, pref.member_id, false);
-        });
-        return reply(200, { ok: true });
-      }
-      const user = auth(req);
-      if (route === "/api/session" && req.method === "GET")
-        return reply(200, { member: user, remembered: cookieAuth(req),
-          ...(cookieAuth(req) ? { csrfToken: csrfToken(requestToken(req)) } : {}) });
-      if (route === "/api/email/preferences" && ["GET", "PATCH"].includes(req.method)) {
-        const enabled = transaction(db, () => {
-          const actor = auth(req);
-          const target = profileTarget(actor, body.memberId);
-          if (req.method === "PATCH") {
-            if (typeof body.enabled !== "boolean") throw new HttpError(400, "Choose whether to receive email notifications.");
-            setPreference(db, target.id, body.enabled);
-            if (target.delegated) auditProfile(db, actor, target, "email-preferences", body.enabled ? "on" : "off");
-          }
-          return !!preference(db, target.id).enabled;
-        });
-        return reply(200, { enabled });
-      }
-      if (route === "/api/profile" && ["GET", "PATCH"].includes(req.method)) {
-        const requested = req.method === "GET"
-          ? (url.searchParams.get("memberId") ? Number(url.searchParams.get("memberId")) : undefined) : body.memberId;
-        const result = transaction(db, () => {
-          const actor = auth(req);
-          const target = profileTarget(actor, requested);
-          if (req.method === "PATCH") {
-            const changed = saveContact(db, target.id, validateContact(body));
-            if (target.delegated && changed.length) auditProfile(db, actor, target, "contact-details", changed.join(", "));
-          }
-          return { member: { id: target.id, name: target.name, email: target.email }, delegated: target.delegated,
-            contact: readContact(db, target.id), emailEnabled: !!preference(db, target.id).enabled };
-        });
-        return reply(200, result);
-      }
-      if (route === "/api/roster" && req.method === "GET") {
-        // Any signed-in member may read the active roster; inactive members are administrator-only.
-        return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
-      }
-      if (route === "/api/members/manage" && req.method === "GET") {
-        admin(user);
-        return reply(200, { members: db.prepare("SELECT id,name,email,role,active FROM members ORDER BY active DESC,name,email").all() });
-      }
-      const resetPasswordRoute = /^\/api\/members\/(\d+)\/password$/.exec(route);
-      if (resetPasswordRoute && req.method === "POST") {
-        admin(user);
-        const id = Number(resetPasswordRoute[1]);
-        if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Choose a valid member.");
-        if (id === user.id) throw new HttpError(400, "Use Change password for your own account.");
-        const target = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(id);
-        if (!target) throw new HttpError(404, "Member not found.");
-        if (target.active !== 1 || wildcardType(target.name))
-          throw new HttpError(400, "Choose an active member, not a placeholder account.");
-        const { currentPassword, newPassword, confirmPassword } = body;
-        if (body.confirm !== true) throw new HttpError(400, "Confirm the selected member's password reset.");
-        if (typeof currentPassword !== "string" || currentPassword.length < 1 || currentPassword.length > 128)
-          throw new HttpError(400, "Enter your administrator password.");
-        if (typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128)
-          throw new HttpError(400, "Use a new password of 12 to 128 characters.");
-        if (typeof confirmPassword !== "string" || confirmPassword !== newPassword)
-          throw new HttpError(400, "The new passwords do not match.");
-        passwordLimit(user.id);
-        const actorPassword = db.prepare("SELECT password FROM members WHERE id=?").get(user.id)?.password;
-        if (!actorPassword || !passwordMatches(currentPassword, actorPassword))
-          throw new HttpError(400, "Your administrator password is incorrect.");
-        const replacement = passwordHash(newPassword);
-        transaction(db, () => {
-          // Recheck identity, role, credentials and target status under the lock.
-          const actor = auth(req); admin(actor);
-          if (db.prepare("SELECT password FROM members WHERE id=?").get(actor.id)?.password !== actorPassword)
-            throw new HttpError(409, "Your account changed. Please sign in again before retrying.");
-          const current = db.prepare("SELECT name,active FROM members WHERE id=?").get(id);
-          if (!current || current.active !== 1 || wildcardType(current.name))
-            throw new HttpError(409, "This member changed. Close the form and select the member again.");
-          db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
-          db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
-          auditProfile(db, actor, { id, name: current.name }, "password-reset");
-        });
-        passwordAttempts.delete(user.id);
-        return reply(200, { ok: true });
-      }
-      const deactivateRoute = /^\/api\/members\/(\d+)\/deactivate$/.exec(route);
-      if (deactivateRoute && ["GET", "POST"].includes(req.method)) {
-        admin(user);
-        const id = Number(deactivateRoute[1]);
-        if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Choose a valid member.");
-        if (req.method === "GET") return reply(200, transaction(db, () => { admin(auth(req)); return deactivationPlan(id); }));
-        if (body.confirm !== true || typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision))
-          throw new HttpError(400, "Review the member and confirm deactivation first.");
-        const result = transaction(db, () => {
-          const actor = auth(req); admin(actor);
-          const plan = deactivationPlan(id);
-          if (plan.member.active === 0) return { ok: true, alreadyInactive: true, self: id === actor.id };
-          if (!plan.canDeactivate) throw new HttpError(409, "You cannot deactivate the last active administrator.");
-          if (plan.revision !== body.revision) throw new HttpError(409, "This member or their registrations changed. Review deactivation again.");
-          const notificationSnapshots = plan.games.map(game => ({ game, before: entrySnapshot(db, game.id) }));
-          // Remove future relationships before changing status. Existing team
-          // triggers dissolve affected teams, leaving unaffected pairs intact.
-          db.prepare("UPDATE entries SET partner_id=NULL WHERE partner_id=? AND game_id IN (SELECT id FROM games WHERE date>=?)").run(id, plan.today);
-          db.prepare("DELETE FROM entries WHERE member_id=? AND game_id IN (SELECT id FROM games WHERE date>=?)").run(id, plan.today);
-          db.prepare("UPDATE members SET active=0,deactivated_at=?,deactivated_by=? WHERE id=?")
-            .run(new Date().toISOString(), actor.id, id);
-          db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
-          for (const snapshot of notificationSnapshots)
-            queueChanges(db, { ...snapshot, after: entrySnapshot(db, snapshot.game.id), actor });
-          return { ok: true, self: id === actor.id, registrationCount: plan.registrationCount, teamCount: plan.teamCount };
-        });
-        if (result.self) res.setHeader("Set-Cookie", cookieHeader());
-        return reply(200, result);
-      }
-      if (route === "/api/calendar/export.ics" && req.method === "GET") {
-        const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
-          .all(user.id, today());
-        if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
-        const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, acbl_game_type }, ""), directing: wildcardType(partnerName) === "director" })));
-        res.writeHead(200, {
-          "Content-Type": "text/calendar; charset=utf-8",
-          "Content-Disposition": 'attachment; filename="cabc-my-games.ics"',
-          "Cache-Control": "private, no-store"
-        });
-        res.end(content);
-        return;
-      }
-      if (route === "/api/password" && req.method === "POST") {
-        const { currentPassword, newPassword, confirmPassword } = body;
-        if (typeof currentPassword !== "string" || currentPassword.length < 1 || currentPassword.length > 128)
-          throw new HttpError(400, "Enter your current password.");
-        if (typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128)
-          throw new HttpError(400, "Use a new password of 12 to 128 characters.");
-        if (typeof confirmPassword !== "string" || confirmPassword !== newPassword)
-          throw new HttpError(400, "The new passwords do not match.");
-        if (newPassword === currentPassword)
-          throw new HttpError(400, "Choose a new password different from your current password.");
-        passwordLimit(user.id);
-        const member = db.prepare("SELECT password FROM members WHERE id=?").get(user.id);
-        if (!member || !passwordMatches(currentPassword, member.password))
-          throw new HttpError(400, "Your current password is incorrect.");
-        const replacement = passwordHash(newPassword);
-        transaction(db, () => {
-          // Recheck the session and old hash under the write lock: another process
-          // may have reset the password while this request was being verified.
-          auth(req);
-          const changed = db.prepare("UPDATE members SET password=? WHERE id=? AND password=?")
-            .run(replacement, user.id, member.password);
-          if (changed.changes !== 1)
-            throw new HttpError(409, "Your account changed. Please sign in again before retrying.");
-          db.prepare("DELETE FROM sessions WHERE member_id=?").run(user.id);
-        });
-        passwordAttempts.delete(user.id);
-        res.setHeader("Set-Cookie", cookieHeader());
-        return reply(200, { ok: true });
-      }
-      if (route === "/api/logout" && req.method === "POST") {
-        transaction(db, () => {
-          auth(req);
-          for (const token of new Set([requestToken(req), cookieToken(req)].filter(Boolean)))
-            db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(token));
-        });
-        res.setHeader("Set-Cookie", cookieHeader());
-        return reply(200, { ok: true });
-      }
-      if (route === "/api/calendar" && req.method === "GET") {
-        const requested = url.searchParams.get("month");
-        if (requested !== null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) throw new HttpError(400, "Choose a valid month.");
-        const currentDate = today();
-        const months = db.prepare("SELECT DISTINCT substr(date,1,7) AS month FROM games WHERE date>=? ORDER BY month")
-          .all(currentDate).map(row => row.month);
-        const month = months.includes(requested) ? requested : (months[0] || null);
-        const games = month ? db.prepare("SELECT * FROM games WHERE date LIKE ? ORDER BY date").all(`${month}-%`) : [];
-        const wildcardRows = wildcardMembers();
-        const wildcardIdList = wildcardRows.map(row => row.id);
-        const notWildcardOwned = wildcardIdList.length
-          ? ` AND e.member_id NOT IN (${wildcardIdList.map(() => "?").join(",")})` : "";
-        const entries = month ? db.prepare(`SELECT e.game_id,e.member_id,e.partner_id,m.name FROM entries e JOIN members m ON m.id=e.member_id JOIN games g ON g.id=e.game_id WHERE g.date LIKE ?${notWildcardOwned} ORDER BY m.name`)
-          .all(`${month}-%`, ...wildcardIdList) : [];
-        // Only names and IDs needed for partnership selection, never member emails.
-        const members = db.prepare("SELECT id,name,active FROM members ORDER BY name").all();
-        // Placeholder schedules cover every upcoming month, not just the displayed one.
-        const wildcards = wildcardRows.map(row => ({
-          id: row.id, name: row.name, type: wildcardType(row.name),
-          schedule: db.prepare(`SELECT g.id AS gameId,g.date,g.time,g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,m.name AS memberName FROM entries e JOIN games g ON g.id=e.game_id JOIN members m ON m.id=e.member_id WHERE e.partner_id=? AND g.date>=?${notWildcardOwned} ORDER BY g.date,g.time,g.id,m.name`)
-            .all(row.id, currentDate, ...wildcardIdList)
-        }));
-        // Members get only their own assignments. Administrators can switch the
-        // existing Acting for selector without another request or identity change.
-        const memberAssignments = db.prepare(`SELECT g.id AS gameId,g.date,g.time,
-          g.name AS gameName,g.event_type AS eventType,g.acbl_game_type,e.member_id AS memberId,
-          e.partner_id AS partnerId,p.name AS partnerName,t.team_id AS teamId
-          FROM entries e JOIN games g ON g.id=e.game_id
-          LEFT JOIN members p ON p.id=e.partner_id
-          LEFT JOIN team_members t ON t.game_id=e.game_id AND t.member_id=e.member_id
-          WHERE g.date>=?${notWildcardOwned}${user.role === "admin" ? "" : " AND e.member_id=?"}
-          ORDER BY g.date,g.time,g.id,e.member_id`)
-          .all(currentDate, ...wildcardIdList, ...(user.role === "admin" ? [] : [user.id]));
-        // Every upcoming game, so the Open Dates view can list dates a member has not registered for.
-        const upcomingGames = db.prepare("SELECT id AS gameId,date,time,name AS gameName,event_type AS eventType,acbl_game_type FROM games WHERE date>=? ORDER BY date,time,id").all(currentDate);
-        // Who has any entry on each upcoming game (no partner details), so Open Dates can suggest partners with matching open dates.
-        const upcomingEntries = db.prepare(`SELECT e.game_id AS gameId,e.member_id AS memberId FROM entries e JOIN games g ON g.id=e.game_id WHERE g.date>=?${notWildcardOwned}`)
-          .all(currentDate, ...wildcardIdList);
-        const teamRows = month ? db.prepare("SELECT t.game_id,t.team_id,t.member_id FROM team_members t JOIN games g ON g.id=t.game_id WHERE g.date LIKE ? ORDER BY t.team_id,t.member_id").all(`${month}-%`) : [];
-        const groups = new Map();
-        for (const row of teamRows) {
-          const key = `${row.game_id}:${row.team_id}`;
-          if (!groups.has(key)) groups.set(key, { id: row.team_id, game_id: row.game_id, memberIds: [] });
-          groups.get(key).memberIds.push(row.member_id);
-        }
-        const registrationRevisions = user.role === "admin"
-          ? Object.fromEntries(games.filter(g => g.date >= currentDate).map(g => [g.id, gamePlan(g.id).revision])) : undefined;
-        return reply(200, { month, months, games, entries, members, teams: [...groups.values()], wildcards, memberAssignments, upcomingGames, upcomingEntries, user, today: currentDate, registrationRevisions });
-      }
-      const teamRoute = /^\/api\/games\/(\d+)\/team$/.exec(route);
-      if (teamRoute && ["POST", "DELETE"].includes(req.method)) {
-        const gameId = Number(teamRoute[1]);
-        transaction(db, () => {
-          const context = schedulingTarget(req, body, gameId);
-          const user = context.target;
-          if (game(gameId).event_type !== "teams") throw new HttpError(409, "This date is a pairs event, not a team event.");
-          if (req.method === "DELETE") {
-            if (typeof body.teamId !== "string") throw new HttpError(400, "Choose your current team.");
-            const current = db.prepare("SELECT team_id FROM team_members WHERE game_id=? AND member_id=?").get(gameId, user.id);
-            if (!current || current.team_id !== body.teamId)
-              throw new HttpError(409, "Your team changed. Refresh the calendar and try again.");
-            db.prepare("DELETE FROM team_members WHERE game_id=? AND team_id=?").run(gameId, current.team_id);
-          } else {
-            const { pairMemberId, pairPartnerId, ownPartnerId } = body;
-            if (![pairMemberId, pairPartnerId, ownPartnerId].every(id => Number.isSafeInteger(id) && id > 0))
-              throw new HttpError(400, "Choose an available registered pair.");
-            const own = completePair(gameId, user.id);
-            const other = completePair(gameId, pairMemberId);
-            if (own[1] !== ownPartnerId || other[1] !== pairPartnerId)
-              throw new HttpError(409, "A partnership changed. Refresh the calendar and choose again.");
-            const ids = [...own, ...other];
-            const markerIds = new Set(wildcardMembers().map(w => w.id));
-            // Distinct real members are required; two members may each bring a guest
-            // represented by the same placeholder.
-            const realIds = ids.filter(id => !markerIds.has(id));
-            if (new Set(realIds).size !== realIds.length) throw new HttpError(400, "Choose a different pair to form a four-person team.");
-            const occupied = db.prepare("SELECT member_id FROM team_members WHERE game_id=? AND member_id IN (?,?,?,?)").all(gameId, ...ids);
-            if (occupied.length) throw new HttpError(409, "One of these pairs is already on a team. Refresh the calendar and choose again.");
-            const teamId = randomBytes(16).toString("hex");
-            const insert = db.prepare("INSERT INTO team_members(game_id,member_id,team_id) VALUES(?,?,?)");
-            for (const id of realIds) insert.run(gameId, id, teamId);
-          }
-          auditScheduling(context, gameId, req.method === "DELETE" ? "leave-team" : "form-team");
-        });
-        return reply(200, { ok: true });
-      }
-      const gameManageRoute = /^\/api\/games\/(\d+)\/manage$/.exec(route);
-      if (gameManageRoute && ["GET", "PATCH", "DELETE"].includes(req.method)) {
-        admin(user);
-        const id = Number(gameManageRoute[1]);
-        if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Invalid game.");
-        const result = transaction(db, () => {
-          admin(auth(req));
-          const plan = gamePlan(id);
-          if (req.method === "GET") return plan;
-          if (typeof body.revision !== "string" || body.revision !== plan.revision)
-            throw new HttpError(409, "This game or its registrations changed. Close this dialog and reopen it to review the latest game.");
-          if (req.method === "DELETE") {
-            if (body.confirm !== true) throw new HttpError(400, "Confirm deletion of this game.");
-            const before = entrySnapshot(db, id);
-            db.prepare("DELETE FROM team_members WHERE game_id=?").run(id);
-            db.prepare("DELETE FROM entries WHERE game_id=?").run(id);
-            db.prepare("DELETE FROM games WHERE id=?").run(id);
-            queueChanges(db, { game: plan.game, before, after: [], actor: user, cancelledGame: true });
-            return { id, deleted: true };
-          }
-          const name = gameName(body.name);
-          gameDateTime(body.date, body.time);
-          if (body.eventType !== undefined && body.eventType !== plan.game.event_type)
-            throw new HttpError(400, "Event type cannot be changed. Create a new game instead.");
-          if (db.prepare("SELECT id FROM games WHERE date=? AND id<>?").get(body.date, id))
-            throw new HttpError(409, "This playing date already exists.");
-          let gameType = plan.game.acbl_game_type;
-          if (body.gameType !== undefined && body.gameType !== gameType) gameType = cleanGameType(body.gameType);
-          db.prepare("UPDATE games SET name=?,date=?,time=?,acbl_game_type=? WHERE id=?").run(name, body.date, body.time, gameType, id);
-          return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
-        });
-        return reply(200, result);
-      }
-      const nameRoute = /^\/api\/games\/(\d+)\/name$/.exec(route);
-      if (nameRoute && req.method === "POST") {
-        admin(user);
-        const name = gameName(body.name);
-        const row = transaction(db, () => {
-          admin(auth(req));
-          const current = game(Number(nameRoute[1]));
-          db.prepare("UPDATE games SET name=? WHERE id=?").run(name, current.id);
-          return current;
-        });
-        return reply(200, { id: row.id, name });
-      }
-      const entryRoute = /^\/api\/games\/(\d+)\/entry$/.exec(route);
-      if (entryRoute && req.method === "POST") {
-        const gameId = Number(entryRoute[1]);
-        const partner = body.partnerId === null ? null : Number(body.partnerId);
-        if (partner !== null && (!Number.isSafeInteger(partner) || partner <= 0))
-          throw new HttpError(400, "Choose a different available member.");
-        transaction(db, () => {
-          const context = schedulingTarget(req, body, gameId);
-          const user = context.target;
-          if (partner === user.id) throw new HttpError(400, "Choose a different available member.");
-          const notificationGame = game(gameId), notificationBefore = entrySnapshot(db, gameId);
-          const current = db.prepare("SELECT * FROM entries WHERE game_id=? AND member_id=?").get(gameId, user.id);
-          if (current?.partner_id) throw new HttpError(409, "You already have a partner for this date.");
-          let partnerIsPlaceholder = false;
-          if (partner !== null) {
-            const partnerMember = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(partner);
-            if (!partnerMember || partnerMember.active !== 1) throw new HttpError(409, "That member is no longer available. Choose another partner.");
-            const type = wildcardType(partnerMember.name);
-            if (type === "director") admin(context.actor);
-            partnerIsPlaceholder = !!type;
-            if (partnerIsPlaceholder) {
-              // Overbookable placeholder: the assignment is stored once, from the
-              // real member to the placeholder. Remove any legacy reciprocal row
-              // this placeholder owns so the assignment cannot be stored twice.
-              db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=? AND (partner_id IS NULL OR partner_id=?)").run(gameId, partner, user.id);
-            } else if (db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(gameId, partner)?.partner_id) {
-              throw new HttpError(409, "That member is no longer available. Choose another partner.");
-            }
-          }
-          const upsert = db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(?,?,?) ON CONFLICT(game_id,member_id) DO UPDATE SET partner_id=excluded.partner_id");
-          upsert.run(gameId, user.id, partner);
-          if (partner !== null && !partnerIsPlaceholder) upsert.run(gameId, partner, user.id);
-          auditScheduling(context, gameId, "register");
-          queueChanges(db, { game: notificationGame, before: notificationBefore, after: entrySnapshot(db, gameId), actor: context.actor });
-        });
-        return reply(200, { ok: true });
-      }
-      if (entryRoute && req.method === "DELETE") {
-        const gameId = Number(entryRoute[1]);
-        transaction(db, () => {
-          const context = schedulingTarget(req, body, gameId);
-          const user = context.target;
-          const notificationGame = game(gameId), notificationBefore = entrySnapshot(db, gameId);
-          // Remove legacy reciprocal rows owned by placeholders that point back at
-          // this member, so a cancelled assignment disappears completely.
-          const markerIds = wildcardMembers().map(w => w.id);
-          if (markerIds.length)
-            db.prepare(`DELETE FROM entries WHERE game_id=? AND member_id IN (${markerIds.map(() => "?").join(",")}) AND partner_id=?`).run(gameId, ...markerIds, user.id);
-          db.prepare("UPDATE entries SET partner_id=NULL WHERE game_id=? AND partner_id=?").run(gameId, user.id);
-          db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(gameId, user.id);
-          auditScheduling(context, gameId, "cancel");
-          queueChanges(db, { game: notificationGame, before: notificationBefore, after: entrySnapshot(db, gameId), actor: context.actor });
-        });
-        return reply(200, { ok: true });
-      }
-      if (route === "/api/games" && req.method === "POST") {
-        admin(user);
-        const name = gameName(body.name);
-        const eventType = body.eventType === undefined ? "pairs" : body.eventType;
-        if (!["pairs", "teams"].includes(eventType)) throw new HttpError(400, "Choose Pairs or Teams.");
-        const gameType = body.gameType === undefined || body.gameType === "" ? DEFAULT_GAME_TYPE : cleanGameType(body.gameType);
-        const date = String(body.date || ""), time = String(body.time || "");
-        const parsed = new Date(`${date}T12:00:00Z`);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ||
-            date < today() || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
-          throw new HttpError(400, "Choose a current or future date and a valid time.");
-        const result = transaction(db, () => {
-          admin(auth(req));
-          if (db.prepare("SELECT id FROM games WHERE date=?").get(date)) throw new HttpError(409, "This playing date already exists.");
-          return db.prepare("INSERT INTO games(date,time,name,event_type,acbl_game_type) VALUES(?,?,?,?,?)").run(date, time, name, eventType, gameType);
-        });
-        return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, gameType });
-      }
-      if (route === "/api/members" && req.method === "POST") {
-        admin(user);
-        return reply(201, { id: transaction(db, () => { admin(auth(req)); return addMember(db, body); }) });
-      }
-      throw new HttpError(404, "Not found.");
+      let match = null;
+      const found = ROUTES.find(r => r.methods.includes(req.method) && (typeof r.path === "string" ? r.path === route : (match = r.path.exec(route))));
+      // Anything but a public route needs a signed-in member first, even if the route is unknown.
+      const user = found?.public ? null : auth(req);
+      if (!found) throw new HttpError(404, "Not found.");
+      return await found.run({ req, res, url, route, body, user, reply, match });
     } catch (error) {
       if (error.status === 401 && cookieAuth(req) &&
           req.url.split("?")[0] !== "/api/login" && !res.headersSent)
