@@ -81,7 +81,7 @@ test("upcoming member assignments span months with role-scoped reads and live up
         assert.deepEqual(november, october);
       }
       const first = (await get(empty)).upcomingGames[0];
-      assert.deepEqual(Object.keys(first).sort(), ["acbl_game_type", "date", "eventType", "gameId", "gameName", "time"]);
+      assert.deepEqual(Object.keys(first).sort(), ["acbl_game_type", "date", "eventType", "gameId", "gameName", "guestsAllowed", "time"]);
     });
     await t.test("upcoming entries list who is registered, without partner details, for every member", async () => {
       for (const id of [alice, empty]) {

@@ -100,7 +100,7 @@ export function createPanels(host) {
     if (!Array.isArray(state.calendar.upcomingGames))
       return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
     const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
-    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
+    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || "", g.guestsAllowed === false ? "No guests" : ""].filter(Boolean).join(" · "))}</span>`;
     return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.pane.date) : '<p class="empty-copy">No upcoming games of this type.</p>'}
       <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
   }

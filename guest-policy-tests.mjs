@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { once } from "node:events";
+import { openDatabase, addMember } from "./db.mjs";
+import { createApp } from "./server.mjs";
+
+test("games can exclude guests", async t => {
+  const directory = mkdtempSync(path.join(tmpdir(), "cabc-guest-policy-"));
+  let db, server;
+  try {
+    db = openDatabase(path.join(directory, "club.sqlite"), true);
+    const password = "Fictional-guest-policy-12345";
+    const guest = addMember(db, { name: "-Guest-", email: "guest@example.test", password });
+    const adminId = addMember(db, { name: "QA Admin", email: "admin@example.test", password }, "admin");
+    const a = addMember(db, { name: "QA A", email: "a@example.test", password });
+    const b = addMember(db, { name: "QA B", email: "b@example.test", password });
+    const c = addMember(db, { name: "QA C", email: "c@example.test", password });
+    db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
+    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
+    server.listen(0, "127.0.0.1"); await once(server, "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const req = async (route, method = "GET", body, token) => {
+      const response = await fetch(`${base}${route}`, { method,
+        headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: response.status, body: await response.json() };
+    };
+    const login = async email => (await req("/api/login", "POST", { email, password })).body.token;
+    const admin = await login("admin@example.test"), tokenA = await login("a@example.test");
+    const created = await req("/api/games", "POST", { name: "Open", date: "2026-11-02", time: "11:30", guestsAllowed: true }, admin);
+    assert.equal(created.status, 201);
+    const open = created.body.id;
+    assert.equal((await req("/api/games", "POST", { name: "Bad", date: "2026-11-03", time: "11:30", guestsAllowed: "no" }, admin)).status, 400);
+
+    await t.test("guests are allowed by default and the flag is reported", async () => {
+      const calendar = (await req("/api/calendar?month=2026-11", "GET", undefined, admin)).body;
+      assert.equal(calendar.games.find(g => g.id === open).guests_allowed, true);
+      assert.equal(calendar.upcomingGames.find(g => g.gameId === open).guestsAllowed, true);
+      assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA)).status, 200);
+    });
+
+    await t.test("clearing Guests allowed unregisters guest pairings and keeps real pairs", async () => {
+      assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: b }, await login("c@example.test"))).status, 200);
+      const plan = (await req(`/api/games/${open}/manage`, "GET", undefined, admin)).body;
+      assert.equal(plan.guestPairCount, 1);
+      const patch = await req(`/api/games/${open}/manage`, "PATCH", { name: "Open", date: "2026-11-02", time: "11:30", guestsAllowed: false, revision: plan.revision }, admin);
+      assert.equal(patch.status, 200);
+      assert.equal(patch.body.removedGuestPairs, 1);
+      const rows = db.prepare("SELECT member_id,partner_id FROM entries WHERE game_id=? ORDER BY member_id", ).all(open);
+      assert.deepEqual(rows.map(r => ({ ...r })), [{ member_id: b, partner_id: c }, { member_id: c, partner_id: b }]);
+      const calendar = (await req("/api/calendar?month=2026-11", "GET", undefined, admin)).body;
+      assert.equal(calendar.games.find(g => g.id === open).guests_allowed, false);
+    });
+
+    await t.test("registering with a guest is refused while guests are excluded, then works again", async () => {
+      const refused = await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA);
+      assert.equal(refused.status, 409);
+      assert.match(refused.body.error, /does not admit guests/);
+      const plan = (await req(`/api/games/${open}/manage`, "GET", undefined, admin)).body;
+      assert.equal((await req(`/api/games/${open}/manage`, "PATCH", { name: "Open", date: "2026-11-02", time: "11:30", guestsAllowed: true, revision: plan.revision }, admin)).status, 200);
+      assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA)).status, 200);
+    });
+
+    await t.test("a game created without guests, and deleting a game clears its flag", async () => {
+      const made = await req("/api/games", "POST", { name: "Closed", date: "2026-11-09", time: "11:30", guestsAllowed: false }, admin);
+      assert.equal(made.body.guestsAllowed, false);
+      assert.equal((await req(`/api/games/${made.body.id}/entry`, "POST", { partnerId: guest }, tokenA)).status, 409);
+      const plan = (await req(`/api/games/${made.body.id}/manage`, "GET", undefined, admin)).body;
+      assert.equal((await req(`/api/games/${made.body.id}/manage`, "DELETE", { revision: plan.revision, confirm: true }, admin)).status, 200);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key LIKE 'no-guests:%'").get().n, 0);
+    });
+  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+});

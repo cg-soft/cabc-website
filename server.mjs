@@ -124,8 +124,23 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         date < today() || typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
       throw new HttpError(400, "Choose a current or future date and a valid time.");
   }
+  // Guests are allowed by default; a game that excludes them is flagged in the metadata table.
+  const noGuestKey = id => `no-guests:${id}`;
+  const noGuestGames = () => new Set(db.prepare("SELECT key FROM metadata WHERE key LIKE 'no-guests:%'").all().map(row => Number(row.key.slice(10))));
+  const guestsAllowed = id => !db.prepare("SELECT 1 FROM metadata WHERE key=?").get(noGuestKey(id));
+  const setGuestsAllowed = (id, allowed) => allowed
+    ? db.prepare("DELETE FROM metadata WHERE key=?").run(noGuestKey(id))
+    : db.prepare("INSERT OR REPLACE INTO metadata(key,value) VALUES(?,'1')").run(noGuestKey(id));
+  const guestIds = () => wildcardMembers().filter(w => wildcardType(w.name) === "guest").map(w => w.id);
+  // Entries that pair a member with the shared -Guest- placeholder for one game.
+  function guestEntries(gameId) {
+    const ids = guestIds();
+    if (!ids.length) return [];
+    const marks = ids.map(() => "?").join(",");
+    return db.prepare(`SELECT * FROM entries WHERE game_id=? AND (partner_id IN (${marks}) OR member_id IN (${marks}))`).all(gameId, ...ids, ...ids);
+  }
   function gamePlan(id) {
-    const current = game(id);
+    const current = { ...game(id), guests_allowed: guestsAllowed(id) };
     const entries = db.prepare("SELECT * FROM entries WHERE game_id=? ORDER BY member_id").all(id);
     const teams = db.prepare("SELECT * FROM team_members WHERE game_id=? ORDER BY member_id").all(id);
     const registrationCount = entries.filter(entry => {
@@ -133,7 +148,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       return member && !wildcardType(member.name);
     }).length;
     return {
-      game: current, registrationCount, teamCount: new Set(teams.map(row => row.team_id)).size,
+      game: current, registrationCount, guestPairCount: guestEntries(id).filter(e => guestIds().includes(e.partner_id)).length, teamCount: new Set(teams.map(row => row.team_id)).size,
       revision: hashToken(JSON.stringify({ today: today(), game: current, entries, teams }))
     };
   }
@@ -430,7 +445,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const months = db.prepare("SELECT DISTINCT substr(date,1,7) AS month FROM games WHERE date>=? ORDER BY month")
         .all(currentDate).map(row => row.month);
       const month = months.includes(requested) ? requested : (months[0] || null);
-      const games = month ? db.prepare("SELECT * FROM games WHERE date LIKE ? ORDER BY date").all(`${month}-%`) : [];
+      const noGuests = noGuestGames();
+      const games = (month ? db.prepare("SELECT * FROM games WHERE date LIKE ? ORDER BY date").all(`${month}-%`) : [])
+        .map(row => ({ ...row, guests_allowed: !noGuests.has(row.id) }));
       const wildcardRows = wildcardMembers();
       const wildcardIdList = wildcardRows.map(row => row.id);
       const notWildcardOwned = wildcardIdList.length
@@ -457,7 +474,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         ORDER BY g.date,g.time,g.id,e.member_id`)
         .all(currentDate, ...wildcardIdList, ...(user.role === "admin" ? [] : [user.id]));
       // Every upcoming game, so the Open Dates view can list dates a member has not registered for.
-      const upcomingGames = db.prepare("SELECT id AS gameId,date,time,name AS gameName,event_type AS eventType,acbl_game_type FROM games WHERE date>=? ORDER BY date,time,id").all(currentDate);
+      const upcomingGames = db.prepare("SELECT id AS gameId,date,time,name AS gameName,event_type AS eventType,acbl_game_type FROM games WHERE date>=? ORDER BY date,time,id").all(currentDate)
+        .map(row => ({ ...row, guestsAllowed: !noGuests.has(row.gameId) }));
       // Who has any entry on each upcoming game (no partner details), so Open Dates can suggest partners with matching open dates.
       const upcomingEntries = db.prepare(`SELECT e.game_id AS gameId,e.member_id AS memberId FROM entries e JOIN games g ON g.id=e.game_id WHERE g.date>=?${notWildcardOwned}`)
         .all(currentDate, ...wildcardIdList);
@@ -524,6 +542,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           db.prepare("DELETE FROM team_members WHERE game_id=?").run(id);
           db.prepare("DELETE FROM entries WHERE game_id=?").run(id);
           db.prepare("DELETE FROM games WHERE id=?").run(id);
+          setGuestsAllowed(id, true);
           queueChanges(db, { game: plan.game, before, after: [], actor: user, cancelledGame: true });
           return { id, deleted: true };
         }
@@ -533,10 +552,25 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           throw new HttpError(400, "Event type cannot be changed. Create a new game instead.");
         if (db.prepare("SELECT id FROM games WHERE date=? AND id<>?").get(body.date, id))
           throw new HttpError(409, "This playing date already exists.");
+        if (body.guestsAllowed !== undefined && typeof body.guestsAllowed !== "boolean") throw new HttpError(400, "Choose whether guests are allowed.");
+        const allowGuests = body.guestsAllowed === undefined ? plan.game.guests_allowed : body.guestsAllowed;
         let gameType = plan.game.acbl_game_type;
         if (body.gameType !== undefined && body.gameType !== gameType) gameType = cleanGameType(body.gameType);
         db.prepare("UPDATE games SET name=?,date=?,time=?,acbl_game_type=? WHERE id=?").run(name, body.date, body.time, gameType, id);
-        return { id, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
+        let removedGuestPairs = 0;
+        if (allowGuests !== plan.game.guests_allowed) {
+          setGuestsAllowed(id, allowGuests);
+          if (!allowGuests) {
+            // Excluding guests unregisters every pairing with one (teams dissolve through their trigger).
+            const before = entrySnapshot(db, id);
+            const marks = guestIds();
+            const doomed = guestEntries(id);
+            removedGuestPairs = doomed.filter(e => marks.includes(e.partner_id)).length;
+            for (const e of doomed) db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(id, e.member_id);
+            if (doomed.length) queueChanges(db, { game: { ...plan.game, name, date: body.date, time: body.time }, before, after: entrySnapshot(db, id), actor: user });
+          }
+        }
+        return { id, guestsAllowed: allowGuests, removedGuestPairs, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
       });
       return reply(200, result);
     } },
@@ -569,6 +603,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           if (!partnerMember || partnerMember.active !== 1) throw new HttpError(409, "That member is no longer available. Choose another partner.");
           const type = wildcardType(partnerMember.name);
           if (type === "director") admin(context.actor);
+          if (type === "guest" && !guestsAllowed(gameId)) throw new HttpError(409, "This game does not admit guests.");
           partnerIsPlaceholder = !!type;
           if (partnerIsPlaceholder) {
             // Overbookable placeholder: the assignment is stored once, from the
@@ -611,6 +646,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const eventType = body.eventType === undefined ? "pairs" : body.eventType;
       if (!["pairs", "teams"].includes(eventType)) throw new HttpError(400, "Choose Pairs or Teams.");
       const gameType = body.gameType === undefined || body.gameType === "" ? DEFAULT_GAME_TYPE : cleanGameType(body.gameType);
+      if (body.guestsAllowed !== undefined && typeof body.guestsAllowed !== "boolean") throw new HttpError(400, "Choose whether guests are allowed.");
       const date = String(body.date || ""), time = String(body.time || "");
       const parsed = new Date(`${date}T12:00:00Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== date ||
@@ -621,7 +657,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         if (db.prepare("SELECT id FROM games WHERE date=?").get(date)) throw new HttpError(409, "This playing date already exists.");
         return db.prepare("INSERT INTO games(date,time,name,event_type,acbl_game_type) VALUES(?,?,?,?,?)").run(date, time, name, eventType, gameType);
       });
-      return reply(201, { id: Number(result.lastInsertRowid), date, name, eventType, gameType });
+      if (body.guestsAllowed === false) transaction(db, () => setGuestsAllowed(Number(result.lastInsertRowid), false));
+      return reply(201, { id: Number(result.lastInsertRowid), guestsAllowed: body.guestsAllowed !== false, date, name, eventType, gameType });
     } },
     { methods: ["POST"], path: "/api/members", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);

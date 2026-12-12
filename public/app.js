@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+b8c7ddf80141";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+46d28bc8bd76";
+  const FRONTEND_VERSION = "1.0.1+9ffe4a0bbb68";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+6bbe90a66f47";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-12", "Games can exclude guests; the Guests allowed box on Add and Edit game unregisters guest pairs."],
     ["2026-12-12", "Standby and Director views list every date; sign up for standby, or administrators assign."],
     ["2026-12-10", "Playing dates heading and its Help, Export and Add buttons show only in Calendar view."],
     ["2026-12-10", "Clicking the club logo returns to the Calendar and clears any Acting for choice."],
@@ -464,7 +465,7 @@
     } else {
       // Game Types edits in its detail pane; every other view keeps the dialog.
       const inline = Boolean(paneView()?.edit);
-      const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><p class="small-note">Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
+      const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><label class="remember-device"><input type="checkbox" name="guestsAllowed"${game.guests_allowed === false ? "" : " checked"}><span>Guests allowed</span></label><p class="small-note">${plan.guestPairCount ? `Unchecking Guests allowed unregisters the ${plan.guestPairCount} pairing${plan.guestPairCount === 1 ? "" : "s"} with a guest and notifies those players. ` : ""}Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
       if (!inline) { openDialog("Edit game", form); return; }
       state.pane.edit = { date: game.date, html: `${button("‹ Back to list", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
       drawCalendar();
@@ -606,7 +607,7 @@
       await loadCalendar(); return;
     },
     "add-date": async (control, action) => {
-      openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
+      openDialog("Add a playing date", `<form id="date-form"><label>Game name (optional)<input name="name" maxlength="80" autocomplete="off" placeholder="For example, Monday Duplicate"></label><label>Event type<select name="eventType" aria-label="Event type"><option value="pairs">Pairs</option><option value="teams">Teams (two pairs)</option></select></label><label>ACBL game type${gameTypeSelect("club-game")}</label><label>Date<input name="date" type="date" min="${state.config.today}" value="${defaultGameDate()}" required></label><label>Start time (Pacific)<input name="time" type="time" value="11:30" required></label><label class="remember-device"><input type="checkbox" name="guestsAllowed" checked><span>Guests allowed</span></label><p class="small-note">Pairs or Teams is fixed when the date is created; the ACBL game type can be changed later.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Add date</button></form>`);
     },
     "delete-from-edit": async (control, action) => {
       // Hand over to the usual confirmation: same game, same place to return to afterwards.
@@ -724,7 +725,9 @@
     event.preventDefault(); const form = event.target, submit = form.querySelector('[type="submit"]');
     if (!submit || submit.disabled) return;
     if (state.schedulingPending) return;
-    const fields = Object.fromEntries(new FormData(form)); const error = form.querySelector(".form-error");
+    const fields = Object.fromEntries(new FormData(form));
+    if (form.elements?.guestsAllowed) fields.guestsAllowed = form.elements.guestsAllowed.checked;
+    const error = form.querySelector(".form-error");
     if (error) error.textContent = "";
     submit.disabled = true;
     const scheduling = ["register-form", "cancel-form", "team-form", "leave-team-form"].includes(form.id);
