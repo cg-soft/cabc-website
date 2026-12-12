@@ -7,6 +7,8 @@ import path from "node:path";
 import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
+import * as panelsModule from "./public/panels.mjs";
+import * as calendarModule from "./public/calendar.mjs";
 
 function browserModel() {
   const handlers = {};
@@ -20,11 +22,11 @@ function browserModel() {
       querySelector: selector => selector === "#dialog" ? dialog : selector === "#acting-controls" ? container : selector === "#acting-status" ? status : {},
       addEventListener: (name, handler) => { handlers[name] = handler; }
     },
-    window: { addEventListener() {} }
+    window: { addEventListener() {} }, panelsModule, calendarModule
   };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, schedulingMember, actingForMember, schedulingFields, drawActingControls, calendarShell };\n})();"), sandbox);
+    "  buildScreens({ panels: panelsModule, calendar: calendarModule });\n  window.model = { state, schedulingMember, actingForMember, schedulingFields, drawActingControls, calendarShell };\n})();"), sandbox);
   const model = sandbox.window.model;
   Object.assign(model.state, {
     user: { id: 1, name: "QA Administrator", role: "admin" },

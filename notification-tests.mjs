@@ -12,6 +12,7 @@ import { openDatabase, addMember, privateFile } from "./db.mjs";
 import { createApp } from "./server.mjs";
 import { preference, setPreference, queueChanges, entrySnapshot, processQueue, mailConfiguration, renderMail } from "./notifications.mjs";
 import { runWorker } from "./mail-worker.mjs";
+import { createProfile } from "./public/profile-page.mjs";
 
 for (const success of [true, false]) test(`profile email form re-enables after ${success ? "saving" : "an API error"}`, async () => {
   const handlers = {}, submit = { isConnected: true }, error = { isConnected: true };
@@ -23,12 +24,12 @@ for (const success of [true, false]) test(`profile email form re-enables after $
       querySelector: selector => selector === "#dialog" ? dialog : selector === "#toast" ? toast : {},
       addEventListener: (name, handler) => { handlers[name] = handler; }
     },
-    window: { addEventListener() {} }, setTimeout() {}, clearTimeout() {},
+    window: { addEventListener() {} }, createProfile, setTimeout() {}, clearTimeout() {},
     FormData: class { [Symbol.iterator]() { return [["enabled", "false"]][Symbol.iterator](); } },
     fetch: (url, options) => new Promise(resolve => { request = { url, options }; respond = resolve; })
   };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
-  vm.runInNewContext(source.replace("  route();\n})();", "  window.state = state;\n})();"), sandbox);
+  vm.runInNewContext(source.replace("  route();\n})();", "  window.state = state;\n  profileScreen = createProfile({ state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged });\n})();"), sandbox);
   sandbox.window.state.user = { id: 1, role: "member" };
   const form = { id: "profile-email-form", dataset: { delegated: "false", member: "1", name: "Member" }, querySelector: selector => selector === '[type="submit"]' ? submit : error };
   const pending = handlers.submit({ preventDefault() {}, target: form });

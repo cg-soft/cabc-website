@@ -1,0 +1,71 @@
+// The Accounts page (administrators): add a member, and review and deactivate one.
+// Loaded by app.js the first time an administrator opens Accounts or uses one of its buttons.
+export function createAccounts(host) {
+  const { state, app, api, esc, button, header, viewControl, dialog, openDialog, toast, loadViewWildcards, loadCalendar, clearIdentity } = host;
+  function render() {
+    document.title = "Accounts | Chinese American Bridge Club";
+    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
+      `<main class="profile-page members-page"><div class="profile-heading"><p class="eyebrow">Administrators</p><h1>Accounts</h1></div>
+      <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
+      <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section></main>`;
+    void loadViewWildcards();
+  }
+  function addMember() {
+    openDialog("Add a member", `<form id="member-form"><label>Full name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label><label>Email<input name="email" type="email" required maxlength="180" autocomplete="off"></label><label>Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><p class="small-note">Use at least 12 characters. Share the credentials privately with the member.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Create member</button></form>`);
+  }
+  async function chooseDeactivation() {
+    const userId = state.user?.id;
+    const result = await api("/members/manage");
+    if (state.user?.id !== userId) return;
+    const admins = result.members.filter(member => member.active && member.role === "admin").length;
+    openDialog("Deactivate a member", `<p>Select an account to review before making any changes. This does not delete past game records.</p>
+      <form id="deactivate-select-form"><label>Member<select name="memberId" aria-label="Member to deactivate" required><option value="">Choose a member</option>${result.members.map(member => {
+        const last = member.active && member.role === "admin" && admins === 1;
+        const suffix = !member.active ? " (inactive)" : last ? " (last active administrator)" : member.role === "admin" ? " (administrator)" : "";
+        return `<option value="${member.id}" ${!member.active || last ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${esc(suffix)}${member.id === userId ? " (you)" : ""}</option>`;
+      }).join("")}</select></label><p class="small-note">Inactive accounts and the last active administrator cannot be selected.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review deactivation</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+    dialog.querySelector('[name="memberId"]').focus();
+  }
+  async function review(id) {
+    const userId = state.user?.id;
+    const plan = await api(`/members/${id}/deactivate`);
+    if (state.user?.id !== userId) return;
+    const self = plan.member.id === userId;
+    openDialog("Confirm deactivation", `<div class="deactivate-summary"><p><strong>${esc(plan.member.name)}</strong></p><p>${esc(plan.member.email)}</p></div>
+      ${plan.member.active ? `<p>${plan.isWildcard ? "This is a shared placeholder account. Deactivating it removes its future assignments; affected members remain registered as singles." : "This will block sign-in, sign the member out on every device and remove them from available-partner lists."}</p>
+      <ul class="deactivate-effects">${plan.isWildcard ? `<li>Remove <strong>${plan.assignmentCount}</strong> future assignment${plan.assignmentCount === 1 ? "" : "s"} across <strong>${plan.affectedGames}</strong> game${plan.affectedGames === 1 ? "" : "s"}.</li><li>Keep affected members registered as singles.</li><li>Preserve the account and all registrations before today.</li>` : `<li>Cancel <strong>${plan.registrationCount}</strong> registration${plan.registrationCount === 1 ? "" : "s"} for today or later (${esc(plan.today)}, Pacific time).</li><li>Dissolve <strong>${plan.teamCount}</strong> affected team${plan.teamCount === 1 ? "" : "s"}.</li><li>Keep former partners registered as singles and unaffected pairs together.</li><li>Preserve the account and all registrations before today.</li>`}</ul>
+      ${self ? '<p class="form-error">You are deactivating your own account. You will be signed out and cannot sign in again.</p>' : ""}` : '<p>This account is already inactive. No further changes will be made.</p>'}
+      ${!plan.canDeactivate && plan.member.active ? '<p class="form-error">The last active administrator cannot be deactivated.</p>' : ""}
+      <form id="deactivate-confirm-form" data-member="${plan.member.id}" data-revision="${plan.revision}"><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide" ${!plan.canDeactivate ? "disabled" : ""}>Deactivate member</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+    // Default keyboard focus to the non-destructive choice, never confirmation.
+    dialog.querySelector('#deactivate-confirm-form [data-action="close-dialog"]').focus();
+  }
+  // Saves the Add member and Deactivate forms. Errors go back to the page's shared submit handler.
+  async function submit(form, fields, submitButton) {
+    if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
+    if (form.id === "deactivate-select-form") await review(Number(fields.memberId));
+    if (form.id === "deactivate-confirm-form") {
+      dialog.dataset.memberPending = "true";
+      dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = true; });
+      submitButton.textContent = "Deactivating…";
+      const result = await api(`/members/${form.dataset.member}/deactivate`, "POST", { confirm: true, revision: form.dataset.revision });
+      dialog.close();
+      if (result.self) {
+        clearIdentity();
+        state.loginNotice = "Your account has been deactivated. Contact another club administrator if you need assistance.";
+        location.hash = "#login";
+      } else {
+        await loadCalendar();
+        toast(result.alreadyInactive ? "This member was already inactive." : "Member deactivated. Past game records have been preserved.");
+      }
+    }
+  }
+  // Puts the deactivation dialog back to normal once saving has finished, whether or not it worked.
+  function settle(form, submitButton) {
+    if (form.id !== "deactivate-confirm-form") return;
+    delete dialog.dataset.memberPending;
+    dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = false; });
+    if (submitButton.isConnected) submitButton.textContent = "Deactivate member";
+  }
+  return { render, addMember, chooseDeactivation, review, submit, settle };
+}

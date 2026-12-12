@@ -8,6 +8,8 @@ import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
 import * as printing from "./public/print.mjs";
+import * as panelsModule from "./public/panels.mjs";
+import * as calendarModule from "./public/calendar.mjs";
 
 test("upcoming member assignments span months with role-scoped reads and live updates", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-own-dates-"));
@@ -106,10 +108,10 @@ function browserModel() {
     addEventListener: (name, handler) => { handlers[name] = handler; }
   };
   const location = { hash: "#calendar" };
-  const sandbox = { document, location, window: { addEventListener() {} } };
+  const sandbox = { document, location, window: { addEventListener() {} }, panelsModule, calendarModule };
   const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
   vm.runInNewContext(source.replace("  route();\n})();",
-    "  window.model = { state, calendarShell, resetToDefault, location, printContext, gameTypesPanel, openDatesPanel, ownDatesPanel, wildcardPanel, danceCard, drawCalendar }; \n})();"), sandbox);
+    "  window.model = { state, calendarShell, resetToDefault, location, printContext, danceCard, drawCalendar };\n  buildScreens({ panels: panelsModule, calendar: calendarModule });\n  Object.assign(window.model, { gameTypesPanel: panels.gameTypesPanel, openDatesPanel: panels.openDatesPanel, ownDatesPanel: panels.ownDatesPanel, wildcardPanel: panels.wildcardPanel });\n})();"), sandbox);
   const model = sandbox.window.model;
   // The print code is its own module; the page hands it the same context the browser would.
   model.planDancecard = printing.planDancecard;

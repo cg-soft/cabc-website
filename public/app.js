@@ -1,6 +1,6 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+097935cecc20";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+cd03c3963684";
+  const FRONTEND_VERSION = "1.0.1+6fbb5019501e";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+46d28bc8bd76";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
@@ -204,9 +204,9 @@
     else if (screen === "help") renderHelp();
     else if (screen === "calendar" && state.user) renderCalendar();
     else if (screen === "documents" && state.user) void renderDocuments();
-    else if (screen === "profile" && state.user) renderProfile();
+    else if (screen === "profile" && state.user) void renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
-    else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } renderMembers(); }
+    else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderAccounts(); }
     else renderLogin();
     window.scrollTo(0, 0);
   }
@@ -361,16 +361,24 @@
       if (state.config.preview && container.isConnected) container.innerHTML = `<div class="preview-access"><p>Private preview · sample members & dates</p><div>${button("Try member view", "preview-member", "text-button")}${button("Try administrator view", "preview-admin", "text-button")}</div></div>`;
     } catch { if (container.isConnected) container.innerHTML = '<p class="form-error" role="alert">The service is unavailable. Please try again later.</p>'; }
   }
-  function calendarShell() {
-    return header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
-      `<main class="calendar-page"><div class="calendar-heading"${state.view !== null ? " hidden" : ""}><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
-      <div class="admin-actions">${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${state.user.role === "admin" ? button("+ Add date", "add-date", "primary") : ""}</div></div>
-      ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
-      ${state.user.role === "admin" ? '<div id="acting-controls"></div><div id="acting-status"></div>' : ""}
-      <div id="calendar-content" aria-busy="true"><div class="loading-surface">Loading the calendar…</div></div>${installHelp()}</main>`;
+  // The calendar screen and its schedule panels live in calendar.mjs and panels.mjs and are loaded with the calendar.
+  let calendar = null, panels = null;
+  const calendarShell = () => calendar.shell();
+  const drawCalendar = () => calendar.draw();
+  const danceCard = () => calendar.danceCard();
+  const paneView = () => calendar.paneView();
+  function buildScreens(modules) {
+    panels = modules.panels.createPanels({ state, esc, dateLabel, timeLabel, button, schedulingMember, wildcardById, partnerWildcardType, wildcardStatus, eventLine, typeName, wildcardScheduleTitle, GAME_TYPE_LABELS });
+    calendar = modules.calendar.createCalendar({ document, state, app, esc, dateLabel, timeLabel, button, header, viewControl, installHelp, drawActingControls, drawViewBar, schedulingMember, actingForMember, wildcardById, wildcardList, partnerWildcardType, wildcardStatus, pairRowsFor, typeName, typeTag, panels });
   }
+  const loadPanels = async () => {
+    if (calendar) return;
+    try { const [panelsModule, calendarModule] = await Promise.all([importModule("panels.mjs"), importModule("calendar.mjs")]); buildScreens({ panels: panelsModule, calendar: calendarModule }); }
+    catch { throw new Error("The calendar could not be loaded. Reload the page and try again."); }
+  };
   async function renderCalendar() {
     document.title = "Playing dates | Chinese American Bridge Club";
+    try { await loadPanels(); } catch (error) { app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") + `<main class="calendar-page"><p class="form-error" role="alert">${esc(error.message)}</p></main>`; return; }
     app.innerHTML = calendarShell();
     await loadCalendar();
   }
@@ -382,6 +390,8 @@
     try {
       if (!state.config) state.config = await api("/config");
       const response = await api(`/calendar${state.month ? `?month=${state.month}` : ""}`);
+      if (generation !== state.generation || !container.isConnected) return;
+      await loadPanels();
       if (generation !== state.generation || !container.isConnected) return;
       state.calendar = response;
       state.user = response.user;
@@ -400,77 +410,6 @@
   const eventLine = game => [(game.event_type || game.eventType) === "teams" ? "Team event" : "", typeName(game)].filter(Boolean).join(" · ");
   const typeTag = game => eventLine(game) ? `<span class="event-type">${esc(eventLine(game))}</span>` : "";
   const gameTypeSelect = (selected, label = "ACBL game type") => `<select name="gameType" aria-label="${label}">${Object.entries(GAME_TYPE_LABELS).map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${text}</option>`).join("")}</select>`;
-  function gameCount(game, pairs) {
-    if (game.event_type !== "teams") return `${pairs} ${pairs === 1 ? "pair" : "pairs"}`;
-    const count = (state.calendar.teams || []).filter(team => team.game_id === game.id).length;
-    return `${count} ${count === 1 ? "team" : "teams"}`;
-  }
-  function drawCalendar() {
-    const { games, entries, today } = state.calendar;
-    if (state.view === "types" && state.user.role !== "admin") state.view = null;
-    if (state.view && typeof state.view !== "string" && !wildcardById(state.view)) state.view = null;
-    // The page heading and its Help, Export and Add date buttons belong to the plain Calendar view only.
-    const heading = document.querySelector(".calendar-heading");
-    if (heading) heading.hidden = state.view !== null;
-    drawActingControls(); drawViewBar();
-    if (state.view) {
-      if (paneView()) { drawTwoPane(); return; }
-      document.querySelector("#calendar-content").innerHTML = `<section class="dance-card schedule-pane" aria-label="Schedule" tabindex="-1">${danceCard()}</section>`;
-      return;
-    }
-    if (!state.calendar.months.length) {
-      document.querySelector("#calendar-content").innerHTML = `<section class="no-games"><p class="eyebrow">Members’ calendar</p><h2>No upcoming games</h2><p>There are no games scheduled for today or later.</p><p class="muted">${state.user.role === "admin" ? "Use Add date to schedule the next game." : "Please check back when the club adds more playing dates."}</p></section>`;
-      return;
-    }
-    const [year, month] = state.month.split("-").map(Number);
-    const start = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const cells = [];
-    for (let i = 0; i < Math.ceil((start + days) / 7) * 7; i++) {
-      const day = i - start + 1;
-      if (day < 1 || day > days) { cells.push('<div class="day empty" aria-hidden="true"></div>'); continue; }
-      const date = `${state.month}-${String(day).padStart(2, "0")}`;
-      const game = games.find(g => g.date === date);
-      const own = game && entries.find(e => e.game_id === game.id && e.member_id === schedulingMember().id);
-      const count = game ? pairRowsFor(entries.filter(e => e.game_id === game.id)).length : 0;
-      const label = `<span class="day-number ${date === today ? "today-number" : ""}">${day}</span>`;
-      cells.push(game ? `<button class="day playing ${state.selected === date ? "selected" : ""} ${date < today ? "past" : ""}" data-date="${date}" aria-pressed="${state.selected === date}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(date, { weekday: "long", month: "long", day: "numeric" }))}, ${timeLabel(game.time)}, ${gameCount(game, count)}${own ? ", registered" : ""}">
-        <span class="day-top">${label}${own ? '<span class="registration-mark" aria-label="Registered">✓</span>' : ""}</span>${game.name ? `<span class="game-name">${esc(game.name)}</span>` : ""}${typeTag(game)}<span class="game-time">${timeLabel(game.time)}</span><span class="game-meta">${gameCount(game, count)}</span></button>` :
-        `<div class="day">${label}</div>`);
-    }
-    const agenda = games.map(game => {
-      const own = entries.find(e => e.game_id === game.id && e.member_id === schedulingMember().id);
-      const count = pairRowsFor(entries.filter(e => e.game_id === game.id)).length;
-      const partner = state.calendar.members.find(m => m.id === own?.partner_id);
-      const ownType = own ? partnerWildcardType(own.partner_id) : null;
-      const status = own ? (ownType ? wildcardStatus[ownType] : partner ? `With ${partner.name}` : "Registered · partner needed") :
-        game.date < today ? "Registration closed" : "Choose your partner";
-      return `<button class="agenda-date ${game.date === state.selected ? "selected" : ""} ${game.date < today ? "past" : ""}" data-date="${game.date}" aria-pressed="${game.date === state.selected}" aria-label="${game.name ? `${esc(game.name)}, ` : ""}${game.event_type === "teams" ? "Team event, " : ""}${esc(dateLabel(game.date, {weekday:"long",month:"long",day:"numeric"}))}, ${timeLabel(game.time)}, ${gameCount(game, count)}, ${esc(status)}">
-        <span class="agenda-number"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></span>
-        <span class="agenda-copy"><strong>${esc(game.name || dateLabel(game.date,{weekday:"long"}))}</strong>${typeTag(game)}<span>${game.name ? `${dateLabel(game.date,{weekday:"short"})} · ` : ""}${timeLabel(game.time)} <span aria-hidden="true">·</span> ${gameCount(game, count)}</span><span class="agenda-status">${esc(status)}</span></span>
-        <span class="agenda-indicator" aria-hidden="true">${own ? "✓" : "›"}</span></button>`;
-    }).join("");
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout"><section class="calendar" aria-label="Playing dates calendar">
-      <div class="month-nav"><div class="month-title"><h2>${dateLabel(`${state.month}-01`, { month: "long", year: "numeric" })}</h2><p>${games.length} playing ${games.length === 1 ? "date" : "dates"} · Pacific time</p></div><div class="month-controls">${button("‹", "previous", "icon-button")}${button("Upcoming", "today", "quiet compact")}${button("›", "next", "icon-button")}</div></div>
-      <div class="weekdays" aria-hidden="true">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d => `<span>${d}</span>`).join("")}</div>
-      <div class="calendar-grid">${cells.join("")}</div>
-      <div class="playing-agenda">${agenda}</div>
-      <p class="calendar-note"><span class="legend-square"></span>Playing date <span class="legend-check">✓</span>${actingForMember() ? `${esc(schedulingMember().name)}’s registration` : "Your registration"}</p>
-      </section><aside class="dance-card" aria-label="Dance card" tabindex="-1">${danceCard()}</aside></div>`;
-    app.querySelector('[data-action="previous"]').setAttribute("aria-label", "Previous month");
-    app.querySelector('[data-action="next"]').setAttribute("aria-label", "Next month");
-    app.querySelector('[data-action="previous"]').disabled = state.calendar.months.indexOf(state.month) <= 0;
-    app.querySelector('[data-action="next"]').disabled = state.calendar.months.indexOf(state.month) === state.calendar.months.length - 1;
-  }
-  // Two-pane views: dates listed on the left; the chosen date's dance card (or, for Game Types, its edit form) on the right.
-  // On phones the right pane becomes a panel under the list.
-  const PANE_VIEWS = {
-    open: { label: "Dates to register", list: () => openDatesPanel() },
-    own: { label: "Schedule", list: () => ownDatesPanel() },
-    types: { label: "Games by ACBL type", list: () => gameTypesPanel(), edit: true },
-    schedule: { label: "Schedule", list: () => wildcardPanel() }   // Standby and Director
-  };
-  const paneView = () => PANE_VIEWS[state.view] || (["standby", "director"].includes(wildcardById(state.view)?.type) ? PANE_VIEWS.schedule : null);
   function scrollToPane(panel) {
     panel?.focus({ preventScroll: true });
     if (isPhone()) panel?.scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block: "start" });
@@ -480,16 +419,6 @@
     if (!paneView() || state.pane.returnY == null) return;
     const y = state.pane.returnY; state.pane.returnY = null;
     window.scrollTo({ top: y, behavior: reducedMotion() ? "instant" : "smooth" });
-  }
-  function drawTwoPane() {
-    const config = paneView(), pane = state.pane;
-    const game = pane.date && state.calendar.games.find(g => g.date === pane.date);
-    if (!game || (pane.edit && pane.edit.date !== pane.date)) pane.edit = null;
-    if (!game) pane.date = null; else state.selected = game.date;
-    const detail = !game ? '<p class="muted">Select a date to see its dance card and register.</p>'
-      : !config.edit ? gameCard()
-      : pane.edit?.date === game.date ? pane.edit.html : '<p class="muted" role="status">Loading the game…</p>';
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${config.label}" tabindex="-1">${config.list()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
   }
   async function selectPaneDate(date) {
     const config = paneView();
@@ -502,76 +431,6 @@
     if (config.edit) { if (state.user?.role === "admin") await manageGame("edit-game"); return; }
     scrollToPane(app.querySelector(".open-detail"));
   }
-  function scheduleTables(items, action, title, details, selectedDate = null) {
-    const years = new Map();
-    for (const item of [...items].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))) {
-      const year = item.date.slice(0, 4);
-      if (!years.has(year)) years.set(year, []);
-      years.get(year).push(item);
-    }
-    return [...years].map(([year, rows]) => `<table class="wildcard-schedule" aria-label="${esc(title)}, ${esc(year)}">
-      <caption><h3>${esc(year)}</h3></caption><colgroup><col class="schedule-date-column"><col></colgroup>
-      <thead class="schedule-column-headings"><tr><th scope="col">Date and time</th><th scope="col">Game and details</th></tr></thead>
-      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${g.date === selectedDate ? ' class="selected" aria-selected="true"' : ""}>
-        <td><button type="button" class="schedule-date-button" aria-label="${esc(g.gameName || "Playing date")}, ${esc(dateLabel(g.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}, ${timeLabel(g.time)}"><span class="jump-date"><strong>${dateLabel(g.date, { month: "short", day: "numeric" })}</strong><span>${timeLabel(g.time)}</span></span></button></td>
-        <td><div class="jump-copy"><strong>${esc(g.gameName || dateLabel(g.date, { weekday: "long" }))}</strong>${details(g)}</div></td>
-      </tr>`).join("")}</tbody></table>`).join("");
-  }
-  function wildcardPanel() {
-    const wildcard = wildcardById(state.view);
-    if (!wildcard) { state.view = null; return null; }
-    const grouped = new Map();
-    for (const row of wildcard.schedule) {
-      if (!grouped.has(row.gameId))
-        grouped.set(row.gameId, { gameId: row.gameId, date: row.date, time: row.time, gameName: row.gameName, eventType: row.eventType, members: [] });
-      grouped.get(row.gameId).members.push(row.memberName);
-    }
-    const items = [...grouped.values()];
-    const title = wildcardScheduleTitle(wildcard);
-    // Only Standby and Director are one per game; Guest and Unavailable can repeat, so they have no sheet.
-    const paned = ["standby", "director"].includes(wildcard.type);
-    const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
-    return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
-      ${items.length ? scheduleTables(items, paned ? "pane-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members">${g.members.map(esc).join(", ")}</span>`, paned ? state.pane.date : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
-      <p class="small-note">${paned ? "Select a date to see its dance card and register." : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
-  }
-  function openDatesPanel() {
-    const member = schedulingMember();
-    const heading = `<div class="dance-date-header"><div><h2>Dates to register</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div></div>`;
-    // Older servers do not send the full list of upcoming games; never show a partial list as complete.
-    if (!Array.isArray(state.calendar.upcomingGames) || !Array.isArray(state.calendar.memberAssignments))
-      return `${heading}<p class="empty-copy" role="status">The list of open dates is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
-    const taken = new Set(state.calendar.memberAssignments.filter(row => row.memberId === member.id).map(row => row.gameId));
-    let items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && !taken.has(game.gameId));
-    // Possible partners: active members who are also free on some of these dates.
-    let picker = "", note = "Select a date to register. Dates you marked Unavailable or Standby count as registered.";
-    if (Array.isArray(state.calendar.upcomingEntries)) {
-      const busy = new Map();
-      for (const row of state.calendar.upcomingEntries) { if (!busy.has(row.memberId)) busy.set(row.memberId, new Set()); busy.get(row.memberId).add(row.gameId); }
-      const shared = other => items.filter(game => !busy.get(other.id)?.has(game.gameId));
-      const options = state.calendar.members.filter(m => m.active !== 0 && m.id !== member.id && !wildcardById(m.id))
-        .map(m => ({ member: m, count: shared(m).length })).filter(o => o.count > 0)
-        .sort((a, b) => b.count - a.count || a.member.name.localeCompare(b.member.name));
-      if (!options.some(o => o.member.id === state.openPartnerId)) state.openPartnerId = null;
-      picker = `<label class="acting-identity"><span>Possible partner</span><select data-open-partner aria-label="Possible partner"><option value="">Anyone</option>${options.map(o => `<option value="${o.member.id}"${o.member.id === state.openPartnerId ? " selected" : ""}>${esc(o.member.name)} (${o.count} ${o.count === 1 ? "date" : "dates"} in common)</option>`).join("")}</select></label>`;
-      const partner = options.find(o => o.member.id === state.openPartnerId);
-      if (partner) { items = shared(partner.member); note = `Showing dates when both ${esc(member.name)} and ${esc(partner.member.name)} have no entry yet. ${note}`; }
-    }
-    return `${heading}${picker}${items.length ? scheduleTables(items, "pane-select", "Dates to register", g => `<span>${esc(eventLine(g) || "Pairs")}</span><span class="jump-members">Not registered yet</span>`, state.pane.date) : '<p class="empty-copy">You are registered for every upcoming date.</p>'}
-      <p class="small-note">${note}</p>`;
-  }
-  // Administrators only: upcoming games grouped under one chosen ACBL game type (or all types).
-  function gameTypesPanel() {
-    const filter = Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all";
-    const picker = `<label class="acting-identity"><span>ACBL game type</span><select data-game-type-filter aria-label="ACBL game type"><option value="all"${filter === "all" ? " selected" : ""}>All types</option>${Object.entries(GAME_TYPE_LABELS).map(([value, text]) => `<option value="${value}"${value === filter ? " selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
-    const heading = `<div class="dance-date-header"><div><h2>Games by ACBL type</h2><p class="muted">Today and upcoming · Pacific time</p></div>${Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments) ? button("Print", "print-dancecard", "quiet compact") : ""}</div>${picker}`;
-    if (!Array.isArray(state.calendar.upcomingGames))
-      return `${heading}<p class="empty-copy" role="status">The list of games is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
-    const items = state.calendar.upcomingGames.filter(game => game.date >= state.calendar.today && (filter === "all" || (game.acbl_game_type || "club-game") === filter));
-    const detail = g => `<span>${esc([g.eventType === "teams" ? "Team event" : "Pairs", GAME_TYPE_LABELS[g.acbl_game_type || "club-game"] || ""].filter(Boolean).join(" · "))}</span>`;
-    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Games by ACBL type", detail, state.pane.date) : '<p class="empty-copy">No upcoming games of this type.</p>'}
-      <p class="small-note">Select a date to edit its game, including its ACBL game type.</p>`;
-  }
   // The print code lives in print.mjs and is loaded the first time someone prints.
   let printModule = null;
   const loadPrint = () => printModule ||= importModule("print.mjs")
@@ -582,121 +441,6 @@
   async function printDancecard(wildcardCard = null, typeFilter = null) {
     const { dancecardPrintHtml, printSheet } = await loadPrint();
     printSheet(dancecardPrintHtml(printContext(), wildcardCard, typeFilter));
-  }
-  function ownDatesPanel() {
-    const member = schedulingMember();
-    const printable = Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
-    const heading = `<div class="dance-date-header"><div><h2>Your schedule</h2><p class="muted">${esc(member.name)} · Today and upcoming · Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>`;
-    // Never mistake an older backend's month-only data for a complete schedule.
-    if (!Array.isArray(state.calendar.memberAssignments))
-      return `${heading}<p class="empty-copy" role="status">The complete schedule is unavailable until the updated server is running. Ask the administrator to finish the server upgrade and restart.</p>`;
-    const items = state.calendar.memberAssignments.filter(row =>
-      row.memberId === member.id && row.date >= state.calendar.today);
-    const status = row => {
-      const type = partnerWildcardType(row.partnerId);
-      return type ? wildcardStatus[type]
-        : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
-    };
-    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc(typeName(g) || "Pairs")}</span><span class="jump-members">${esc(status(g))}</span>`, state.pane.date) : '<p class="empty-copy">No assignments for today or later.</p>'}
-      <p class="small-note">Select a date to see its dance card and register or change it.</p>`;
-  }
-  function danceCard() {
-    if (state.view === "own") return ownDatesPanel();
-    if (state.view === "open") return openDatesPanel();
-    if (state.view === "types") return gameTypesPanel();
-    if (state.view) {
-      const panel = wildcardPanel();
-      if (panel) return panel;
-    }
-    return gameCard();
-  }
-  // The dance card of the selected date: its game, registration controls and registered pairs.
-  function gameCard() {
-    const { games, entries, members, today } = state.calendar;
-    const game = games.find(g => g.date === state.selected);
-    if (!game) return '<p class="muted">Select a playing date to see its dance card.</p>';
-    const list = entries.filter(e => e.game_id === game.id);
-    const own = list.find(e => e.member_id === schedulingMember().id);
-    const pairs = pairRowsFor(list);
-    const singles = list.filter(e => !e.partner_id && !wildcardById(e.member_id));
-    const unavailableMembers = list.filter(e => partnerWildcardType(e.partner_id) === "unavailable");
-    const standbyMembers = list.filter(e => partnerWildcardType(e.partner_id) === "standby");
-    const directors = list.filter(e => partnerWildcardType(e.partner_id) === "director");
-    const name = id => members.find(m => m.id === id)?.name || "Member";
-    const available = members.filter(m => m.active !== 0 && m.id !== schedulingMember().id &&
-      (state.user.role === "admin" || partnerWildcardType(m.id) !== "director") &&
-      (wildcardById(m.id) || !list.find(e => e.member_id === m.id)?.partner_id));
-    const closed = game.date < today;
-    const acting = actingForMember(), subject = esc(schedulingMember().name);
-    const cancelLabel = acting ? `Cancel registration for ${subject}` : "Cancel my registration";
-    let registration = "";
-    if (closed) registration = '<p class="closed-note">Registration for this date is closed.</p>';
-    else if (own?.partner_id) {
-      const type = partnerWildcardType(own.partner_id);
-      const cancel = button(cancelLabel, "cancel", "text-button danger");
-      registration = type === "guest"
-        ? `<div class="your-registration"><p class="eyebrow">${acting ? `${subject}’s partnership` : "Your partnership"}</p><strong>${esc(name(own.partner_id))}</strong><p>${acting ? subject + " is" : "You’re"} playing with a guest.</p>${cancel}</div>`
-        : type
-          ? `<div class="your-registration"><p class="eyebrow">${acting ? `${subject}’s status` : "Your status"}</p><strong>${esc(name(own.partner_id))}</strong><p>${acting ? subject + " is" : "You’re"} ${type === "director" ? "directing this game." : type === "standby" ? "on standby for this game and can substitute at the last moment." : "marked unavailable for this game and cannot be chosen as a partner."}</p>${cancel}</div>`
-          : `<div class="your-registration"><p class="eyebrow">${acting ? `${subject}’s partnership` : "Your partnership"}</p><strong>${esc(name(own.partner_id))}</strong><p>Both players are registered.</p>${cancel}</div>`;
-    } else registration = `<form id="register-form" data-game="${game.id}"><label>${acting ? `${subject}: ${own ? "add a partner" : "join this game"}` : own ? "You’re registered. Add a partner?" : "Join this game"}<select name="partner" aria-label="Choose a partner">
-      <option value="">${own ? "Choose an available member" : acting ? "Looking for a partner" : "I’m looking for a partner"}</option>${available.map(m => `<option value="${m.id}"${state.partnerPrefill?.date === game.date && state.partnerPrefill.memberId === m.id ? " selected" : ""}>${esc(m.name)}</option>`).join("")}
-      </select></label><p class="small-note">Choosing a partner registers both players.${wildcardList().length ? " Hyphenated names such as -Guest- are shared placeholders." : ""}${state.user.role === "admin" && available.some(m => partnerWildcardType(m.id) === "director") ? " Choose -Director- to assign directing duty instead." : ""}</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">${acting ? `Register for ${subject}` : own ? "Register partnership" : "Register"}</button></form>${own ? button(cancelLabel, "cancel", "text-button danger") : ""}`;
-    return `<div class="dance-date-header"><div class="selected-date-number" aria-hidden="true"><span>${dateLabel(game.date,{month:"short"})}</span><strong>${Number(game.date.slice(-2))}</strong></div><div><p class="eyebrow">Dance card</p><h2>${esc(game.name || dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" }))}</h2>${game.name ? `<p class="muted game-date-label">${dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" })}</p>` : ""}<p class="muted">${timeLabel(game.time)} · Pacific time</p>${state.user.role === "admin" && !closed ? `<div class="game-admin-actions">${button("Edit game", "edit-game", "text-button")}${button("Delete game", "delete-game", "text-button danger")}</div>` : ""}</div></div>
-      ${game.event_type === "teams" ? '<p class="team-intro"><strong>Team event</strong> · Register as a pair, then join another pair to make a team of four.</p>' : ""}${typeName(game) ? `<p class="team-intro"><strong>${esc(typeName(game))}</strong></p>` : ""}
-      <div class="registration-area">${registration}</div>${game.event_type === "teams" ? teamCard(game, own, pairs, name, closed) : `<div class="pair-heading"><h3>Registered pairs</h3><span>${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}</span></div>
-      ${pairs.length ? `<ol class="pairs">${pairs.map(e => `<li>${esc(e.name)} + ${esc(name(e.partner_id))}</li>`).join("")}</ol>` : '<p class="empty-copy">No pairs yet. There’s a place for you.</p>'}`}
-      ${singles.length ? `<div class="waiting"><h3>Looking for a partner</h3>${singles.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${directors.length ? `<div class="waiting"><h3>${directors.length === 1 ? "Director" : "Directors"}</h3>${directors.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${standbyMembers.length ? `<div class="waiting"><h3>Standby</h3>${standbyMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${unavailableMembers.length ? `<div class="waiting"><h3>Unavailable</h3>${unavailableMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}`;
-  }
-  function teamCard(game, own, pairs, name, closed) {
-    const teams = (state.calendar.teams || []).filter(team => team.game_id === game.id);
-    const occupied = new Set(teams.flatMap(team => team.memberIds));
-    const mine = teams.find(team => team.memberIds.includes(schedulingMember().id));
-    const waiting = pairs.filter(pair => !occupied.has(pair.member_id));
-    const available = waiting.filter(pair => pair.member_id !== schedulingMember().id && pair.partner_id !== schedulingMember().id);
-    const label = pair => `${name(pair.member_id)} + ${name(pair.partner_id)}`;
-    const ownType = own ? partnerWildcardType(own.partner_id) : null;
-    const complete = !!own?.partner_id && (!ownType || ownType === "guest");
-    let controls = "";
-    if (!closed) {
-      if (mine) controls = `<div class="your-registration team-status"><p class="eyebrow">${actingForMember() ? `${esc(schedulingMember().name)}’s team is complete` : "Your team is complete"}</p><p>Both pairs are registered together.</p>${button("Leave team", "leave-team", "text-button danger")}</div>`;
-      else if (complete && available.length) controls = `<form id="team-form" data-game="${game.id}" data-own-partner="${own.partner_id}" class="team-form"><label>Choose another pair<select name="pair" aria-label="Choose another pair" required><option value="">Select an available pair</option>${available.map(pair => `<option value="${pair.member_id}:${pair.partner_id}">${esc(label(pair))}</option>`).join("")}</select></label><p class="small-note">Forms the team immediately for all four players. No acceptance is required.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Form team</button></form>`;
-      else controls = `<p class="team-help">${complete ? "This pair is registered. No other pair is available yet; check back to form a team." : ownType === "director" ? "Directors do not count as players on a team." : ownType ? "Unavailable and standby members cannot form teams." : "Register with a partner first. Then either player can combine with another registered pair."}</p>`;
-    }
-    return `${controls}<div class="pair-heading"><h3>Registered teams</h3><span>${teams.length} ${teams.length === 1 ? "team" : "teams"}</span></div>
-      ${teams.length ? `<ol class="team-list">${teams.map((team, index) => `<li class="team-item ${team.id === mine?.id ? "own-team" : ""}"><div class="team-label">Team ${index + 1}${team.id === mine?.id ? `<span>${actingForMember() ? "Selected member’s team" : "Your team"}</span>` : ""}</div>${pairs.filter(pair => team.memberIds.includes(pair.member_id)).map(pair => `<p>${esc(label(pair))}</p>`).join("")}</li>`).join("")}</ol>` : '<p class="empty-copy">No complete teams yet.</p>'}
-      <div class="pair-heading"><h3>Pairs seeking teammates</h3><span>${waiting.length}</span></div>
-      ${waiting.length ? `<ol class="pairs">${waiting.map(pair => `<li>${esc(label(pair))}</li>`).join("")}</ol>` : '<p class="empty-copy">No pairs waiting for teammates.</p>'}`;
-  }
-  async function chooseDeactivation() {
-    const userId = state.user?.id;
-    const result = await api("/members/manage");
-    if (state.user?.id !== userId) return;
-    const admins = result.members.filter(member => member.active && member.role === "admin").length;
-    openDialog("Deactivate a member", `<p>Select an account to review before making any changes. This does not delete past game records.</p>
-      <form id="deactivate-select-form"><label>Member<select name="memberId" aria-label="Member to deactivate" required><option value="">Choose a member</option>${result.members.map(member => {
-        const last = member.active && member.role === "admin" && admins === 1;
-        const suffix = !member.active ? " (inactive)" : last ? " (last active administrator)" : member.role === "admin" ? " (administrator)" : "";
-        return `<option value="${member.id}" ${!member.active || last ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${esc(suffix)}${member.id === userId ? " (you)" : ""}</option>`;
-      }).join("")}</select></label><p class="small-note">Inactive accounts and the last active administrator cannot be selected.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review deactivation</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-    dialog.querySelector('[name="memberId"]').focus();
-  }
-  async function reviewDeactivation(id) {
-    const userId = state.user?.id;
-    const plan = await api(`/members/${id}/deactivate`);
-    if (state.user?.id !== userId) return;
-    const self = plan.member.id === userId;
-    openDialog("Confirm deactivation", `<div class="deactivate-summary"><p><strong>${esc(plan.member.name)}</strong></p><p>${esc(plan.member.email)}</p></div>
-      ${plan.member.active ? `<p>${plan.isWildcard ? "This is a shared placeholder account. Deactivating it removes its future assignments; affected members remain registered as singles." : "This will block sign-in, sign the member out on every device and remove them from available-partner lists."}</p>
-      <ul class="deactivate-effects">${plan.isWildcard ? `<li>Remove <strong>${plan.assignmentCount}</strong> future assignment${plan.assignmentCount === 1 ? "" : "s"} across <strong>${plan.affectedGames}</strong> game${plan.affectedGames === 1 ? "" : "s"}.</li><li>Keep affected members registered as singles.</li><li>Preserve the account and all registrations before today.</li>` : `<li>Cancel <strong>${plan.registrationCount}</strong> registration${plan.registrationCount === 1 ? "" : "s"} for today or later (${esc(plan.today)}, Pacific time).</li><li>Dissolve <strong>${plan.teamCount}</strong> affected team${plan.teamCount === 1 ? "" : "s"}.</li><li>Keep former partners registered as singles and unaffected pairs together.</li><li>Preserve the account and all registrations before today.</li>`}</ul>
-      ${self ? '<p class="form-error">You are deactivating your own account. You will be signed out and cannot sign in again.</p>' : ""}` : '<p>This account is already inactive. No further changes will be made.</p>'}
-      ${!plan.canDeactivate && plan.member.active ? '<p class="form-error">The last active administrator cannot be deactivated.</p>' : ""}
-      <form id="deactivate-confirm-form" data-member="${plan.member.id}" data-revision="${plan.revision}"><p class="form-error" role="alert"></p><button type="submit" class="danger-primary wide" ${!plan.canDeactivate ? "disabled" : ""}>Deactivate member</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
-    // Default keyboard focus to the non-destructive choice, never confirmation.
-    dialog.querySelector('#deactivate-confirm-form [data-action="close-dialog"]').focus();
   }
   function openDialog(title, content) {
     dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${title}</h2>${button("×", "close-dialog", "close-button")}</div>${content}`;
@@ -739,7 +483,7 @@
       if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") { actingSelect.value = state.actingMemberId || ""; return; }
       state.actingMemberId = actingSelect.value ? Number(actingSelect.value) : null;
       state.generation++;
-      if (location.hash === "#profile") { drawActingControls(); void loadProfile(); return; }
+      if (location.hash === "#profile") { drawActingControls(); void profileScreen?.load(); return; }
       drawCalendar(); return;
     }
     if (event.target.closest("input[data-roster-inactive]")) { void rosterScreen?.load(); return; }
@@ -855,12 +599,8 @@
       control.disabled = true;
       try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
     },
-    "add-member": async (control, action) => {
-      openDialog("Add a member", `<form id="member-form"><label>Full name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label><label>Email<input name="email" type="email" required maxlength="180" autocomplete="off"></label><label>Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><p class="small-note">Use at least 12 characters. Share the credentials privately with the member.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Create member</button></form>`);
-    },
-    "deactivate-member": async (control, action) => {
-      control.disabled = true; await chooseDeactivation();
-    },
+    "add-member": async () => accountsAction(accounts => accounts.addMember()),
+    "deactivate-member": async control => { control.disabled = true; await accountsAction(accounts => accounts.chooseDeactivation()); },
     "acting-reset": async (control, action) => {
       if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
       state.actingMemberId = null;
@@ -982,42 +722,8 @@
         location.hash = "#email-opted-out";
         return;
       }
-      if (form.id === "profile-contact-form") {
-        const delegated = form.dataset.delegated === "true";
-        const result = await api("/profile", "PATCH", { ...fields, ...(delegated ? { memberId: Number(form.dataset.member) } : {}) });
-        for (const key of ["address", "homePhone", "workPhone", "cellPhone"]) form.elements[key].value = result.contact[key];
-        toast(delegated ? `Contact details saved for ${result.member.name}.` : "Contact details saved.");
-        return;
-      }
-      if (form.id === "profile-email-form") {
-        const delegated = form.dataset.delegated === "true";
-        const result = await api("/email/preferences", "PATCH", { enabled: fields.enabled === "true", ...(delegated ? { memberId: Number(form.dataset.member) } : {}) });
-        toast(`${delegated ? `${form.dataset.name}: email` : "Email"} notifications are ${result.enabled ? "on" : "off"}.`);
-        return;
-      }
-      if (form.id === "profile-password-form") {
-        if (fields.newPassword !== fields.confirmPassword) throw new Error("The new passwords do not match.");
-        if (form.dataset.delegated === "true") {
-          await api(`/members/${Number(form.dataset.member)}/password`, "POST", {
-            currentPassword: fields.currentPassword, newPassword: fields.newPassword,
-            confirmPassword: fields.confirmPassword, confirm: fields.confirm === "true" });
-          form.reset();
-          toast(`Password changed for ${form.dataset.name}. Share it privately; the member is signed out on all devices.`);
-          return;
-        }
-        if (fields.newPassword === fields.currentPassword) throw new Error("Choose a new password different from your current password.");
-        submit.textContent = "Updating…";
-        await api("/password", "POST", fields);
-        form.reset();
-        clearIdentity();
-        state.month = null; state.selected = null; state.generation++;
-        clearTimeout(toastTimer);
-        document.querySelector("#toast").classList.remove("visible");
-        document.querySelector("#toast").textContent = "";
-        state.loginNotice = "Password changed. Please sign in with your new password.";
-        location.hash = "#login";
-        return;
-      }
+      if (["member-form", "deactivate-select-form", "deactivate-confirm-form"].includes(form.id)) { await accountsScreen.submit(form, fields, submit); return; }
+      if (form.id.startsWith("profile-")) { await profileScreen.submit(form, fields, submit); return; }
       if (form.id === "register-form") {
         if (!fields.partner && state.calendar.entries.some(e => e.game_id === Number(form.dataset.game) && e.member_id === schedulingMember().id))
           throw new Error("Choose a partner, or leave your existing registration as it is.");
@@ -1065,23 +771,6 @@
         if (!deleting && paneView()?.edit) await manageGame("edit-game");
         toast(deleting ? "Game deleted, including its registrations and teams." : "Game saved. Registrations and teams have been preserved.");
       }
-      if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
-      if (form.id === "deactivate-select-form") await reviewDeactivation(Number(fields.memberId));
-      if (form.id === "deactivate-confirm-form") {
-        dialog.dataset.memberPending = "true";
-        dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = true; });
-        submit.textContent = "Deactivating…";
-        const result = await api(`/members/${form.dataset.member}/deactivate`, "POST", { confirm: true, revision: form.dataset.revision });
-        dialog.close();
-        if (result.self) {
-          clearIdentity();
-          state.loginNotice = "Your account has been deactivated. Contact another club administrator if you need assistance.";
-          location.hash = "#login";
-        } else {
-          await loadCalendar();
-          toast(result.alreadyInactive ? "This member was already inactive." : "Member deactivated. Past game records have been preserved.");
-        }
-      }
     } catch (err) {
       if (form.id === "document-form" || form.id === "delete-document-form") documentsScreen?.settle(form, submit);
       if (scheduling) {
@@ -1090,7 +779,7 @@
         if (state.user) await loadCalendar();
         toast(err.message);
       } else if (form.id === "deactivate-confirm-form" && state.user) {
-        try { await reviewDeactivation(Number(form.dataset.member)); }
+        try { await accountsScreen.review(Number(form.dataset.member)); }
         catch (refreshError) {
           if (dialog.open) dialog.close();
           toast(refreshError.message);
@@ -1117,6 +806,7 @@
         dialog.querySelectorAll('[data-action="close-dialog"]').forEach(button => { button.disabled = false; });
         if (submit.isConnected) submit.textContent = "Deactivate member";
       }
+      accountsScreen?.settle(form, submit);
       if (form.id === "profile-password-form" && submit.isConnected) submit.textContent = form.dataset.delegated === "true" ? "Change member’s password" : "Update password";
       if (submit.isConnected) submit.disabled = false;
     }
@@ -1148,79 +838,52 @@
       // No credential is copied into browser storage or a URL.
     }
   }
-  async function renderProfile() {
-    document.title = "Profile | Chinese American Bridge Club";
-    const admin = state.user.role === "admin", identity = sessionIdentity(), generation = state.generation;
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
-      `<main class="profile-page"><div class="profile-heading"><p class="eyebrow">Your account</p><h1>Profile</h1></div>
-      ${admin ? '<div id="acting-controls"></div>' : ""}
-      <div id="profile-content" aria-live="polite" aria-busy="true"><p>Loading your profile…</p></div></main>`;
-    void loadViewWildcards();
-    if (admin) {
-      // Acting for needs the member list, so refresh it before choosing whose profile to show.
-      try {
-        const result = await api("/calendar");
-        if (sessionIdentity() !== identity || state.generation !== generation) return;
-        state.calendar = result;
-      } catch { /* Without the list the administrator still sees their own profile. */ }
-      drawActingControls();
-    }
-    void loadProfile();
-  }
-  async function loadProfile() {
-    const identity = sessionIdentity(), generation = state.generation;
-    const container = document.querySelector("#profile-content");
-    if (!container) return;
-    container.setAttribute("aria-busy", "true");
-    try {
-      const id = actingForMember() ? state.actingMemberId : null;
-      const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
-      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
-      container.innerHTML = profileSections(data);
-    } catch (error) {
-      if (sessionIdentity() !== identity || !container.isConnected) return;
-      if (actingForMember()) {
-        state.actingMemberId = null; drawActingControls();
-        toast(error.message); void loadProfile(); return;
-      }
-      container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
-    } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
-  }
-  function profileSections(data) {
-    const other = data.delegated, name = esc(data.member.name);
-    const attrs = `data-member="${data.member.id}" data-delegated="${other}" data-name="${name}"`;
-    const who = other ? `${name}’s` : "your";
-    const contact = `<form id="profile-contact-form" ${attrs}>
-          <label>Mailing address<textarea name="address" rows="4" maxlength="300" autocomplete="street-address">${esc(data.contact.address)}</textarea></label>
-          <label>Home phone<input name="homePhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel-national"}" value="${esc(data.contact.homePhone)}"></label>
-          <label>Work phone<input name="workPhone" type="tel" maxlength="40" autocomplete="off" value="${esc(data.contact.workPhone)}"></label>
-          <label>Cell phone<input name="cellPhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel"}" value="${esc(data.contact.cellPhone)}"></label>
-          <p class="small-note">All optional. Phone numbers may include an extension, such as (415) 555-0123 x45. Clear a box to remove it.</p>
-          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save contact details</button></form>`;
-    const email = `<form id="profile-email-form" ${attrs}><label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
-          <p class="small-note">Includes partner registrations, cancellations and cancelled games. Turning emails off does not change registrations.</p>
-          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save email preferences</button></form>`;
-    const password = other ? `<form id="profile-password-form" ${attrs}>
-          <label>Your administrator password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
-          <label>${name}’s new password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-          <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-          <p class="small-note">Use 12 to 128 characters. Share the new password privately; it is not emailed. Their registrations stay unchanged.</p>
-          <label class="remember-device"><input name="confirm" type="checkbox" value="true" required><span>Change this member’s password and sign them out on every device.</span></label>
-          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Change member’s password</button></form>`
-      : `<form id="profile-password-form" ${attrs}>
-          <label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
-          <label>New password<input name="newPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-          <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
-          <p class="small-note">Use 12 to 128 characters. After changing your password, you’ll be signed out on all devices, including this one.</p>
-          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Update password</button></form>`;
-    return `${other ? `<section class="acting-context" role="status" aria-label="Administrator editing"><div><strong>Editing ${name}’s profile</strong><span>Signed in as ${esc(state.user.name)}. Changes to contact details, email preferences and password are logged.</span></div></section>` : ""}
-      <p class="profile-identity"><strong>${name}</strong><span>${esc(data.member.email)}</span></p>
-      <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. These details appear on the club roster, which every member can view and print.</p>${contact}</section>
-      <section class="profile-section"><h2>Email notifications</h2>${email}</section>
-      <section class="profile-section"><h2>Password</h2>${password}</section>`;
-  }
-  // Page modules (print, roster, documents) are fetched on first use. The release stamp keeps a new release from being served from cache.
+  // Page modules (print, roster, documents, profile, panels) are fetched on first use. The release stamp keeps a new release from being served from cache.
   const importModule = file => import(new URL(`./${file}?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href);
+  // The Accounts page lives in accounts.mjs and is loaded the first time an administrator uses it.
+  let accountsScreen = null;
+  const loadAccounts = async () => accountsScreen ||= (await importModule("accounts.mjs"))
+    .createAccounts({ state, app, api, esc, button, header, viewControl, dialog, openDialog, toast, loadViewWildcards, loadCalendar, clearIdentity });
+  async function renderAccounts() {
+    const identity = sessionIdentity();
+    try { await loadAccounts(); }
+    catch {
+      if (sessionIdentity() === identity && location.hash === "#members")
+        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
+          '<main class="profile-page members-page"><p class="form-error" role="alert">Accounts could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#members") accountsScreen.render();
+  }
+  // The Add member and Deactivate buttons on the Accounts page.
+  async function accountsAction(run) {
+    try { run(await loadAccounts()); } catch { toast("Accounts could not be loaded. Reload the page and try again."); }
+  }
+  // The Profile page lives in profile-page.mjs and is loaded the first time it is opened.
+  let profileScreen = null;
+  async function renderProfile() {
+    const identity = sessionIdentity();
+    try {
+      profileScreen ||= (await importModule("profile-page.mjs"))
+        .createProfile({ state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged });
+    } catch {
+      if (sessionIdentity() === identity && location.hash === "#profile")
+        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
+          '<main class="profile-page"><p class="form-error" role="alert">Profile could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#profile") profileScreen.render();
+  }
+  // After members change their own password every device is signed out; return to the sign-in page.
+  function passwordChanged() {
+    clearIdentity();
+    state.month = null; state.selected = null; state.generation++;
+    clearTimeout(toastTimer);
+    document.querySelector("#toast").classList.remove("visible");
+    document.querySelector("#toast").textContent = "";
+    state.loginNotice = "Password changed. Please sign in with your new password.";
+    location.hash = "#login";
+  }
   // The Documents page lives in documents.mjs and is loaded the first time it is opened.
   async function renderDocuments() {
     const identity = sessionIdentity();
@@ -1249,14 +912,6 @@
       return;
     }
     if (sessionIdentity() === identity && location.hash === "#roster") rosterScreen.render();
-  }
-  function renderMembers() {
-    document.title = "Accounts | Chinese American Bridge Club";
-    app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
-      `<main class="profile-page members-page"><div class="profile-heading"><p class="eyebrow">Administrators</p><h1>Accounts</h1></div>
-      <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
-      <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section></main>`;
-    void loadViewWildcards();
   }
   window.addEventListener("pagehide", clearDocumentUrls);
   route();
