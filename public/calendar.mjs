@@ -78,7 +78,7 @@ export function createCalendar(host) {
     open: { label: "Dates to register", list: () => panels.openDatesPanel() },
     own: { label: "Schedule", list: () => panels.ownDatesPanel() },
     types: { label: "Games by ACBL type", list: () => panels.gameTypesPanel(), edit: true },
-    schedule: { label: "Schedule", list: () => panels.wildcardPanel() }   // Standby and Director
+    schedule: { label: "Schedule", list: () => panels.wildcardPanel(), duty: true }   // Standby and Director
   };
   const paneView = () => PANE_VIEWS[state.view] || (["standby", "director"].includes(wildcardById(state.view)?.type) ? PANE_VIEWS.schedule : null);
   function drawTwoPane() {
@@ -87,6 +87,7 @@ export function createCalendar(host) {
     if (!game || (pane.edit && pane.edit.date !== pane.date)) pane.edit = null;
     if (!game) pane.date = null; else state.selected = game.date;
     const detail = !game ? '<p class="muted">Select a date to see its dance card and register.</p>'
+      : config.duty ? panels.dutyCard()
       : !config.edit ? gameCard()
       : pane.edit?.date === game.date ? pane.edit.html : '<p class="muted" role="status">Loading the game…</p>';
     document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${config.label}" tabindex="-1">${config.list()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;

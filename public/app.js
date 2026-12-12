@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+6fbb5019501e";
+  const FRONTEND_VERSION = "1.0.1+b8c7ddf80141";
   const EXPECTED_BACKEND_VERSION = "1.0.1+46d28bc8bd76";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-12", "Standby and Director views list every date; sign up for standby, or administrators assign."],
     ["2026-12-10", "Playing dates heading and its Help, Export and Add buttons show only in Calendar view."],
     ["2026-12-10", "Clicking the club logo returns to the Calendar and clears any Acting for choice."],
     ["2026-12-10", "My Own Dates, Standby, Director and Game Types views have a Print button."],
@@ -521,6 +522,25 @@
     clubLogo.addEventListener("keydown", event => { if (event.key === "Enter") resetToDefault(); });
   }
   // One handler per data-action; several names may share a handler.
+  // Standby and Director views: sign a member up for the duty on one date, or take them off it.
+  async function dutyChange(control, change) {
+    const { game, member, duty } = control.dataset, memberId = Number(member), gameId = Number(game);
+    const other = memberId !== state.user.id;
+    const body = other ? { memberId, revision: state.calendar.registrationRevisions?.[gameId], confirm: true } : {};
+    const who = state.calendar.members.find(m => m.id === memberId)?.name || "Member";
+    const wildcard = wildcardById(Number(duty)), dutyLabel = wildcard?.type === "director" ? "director" : "standby";
+    control.disabled = true;
+    try {
+      if (change === "add") await api(`/games/${gameId}/entry`, "POST", { partnerId: Number(duty), ...body });
+      else await api(`/games/${gameId}/entry`, "DELETE", body);
+      await loadCalendar();
+      returnToPaneList();
+      toast(change === "add" ? `${other ? who : "You"} ${other ? "is" : "are"} now ${dutyLabel === "director" ? "the director" : "on standby"} for this date.` : `${other ? who : "You"} ${other ? "was" : "were"} removed as ${dutyLabel}.`);
+    } catch (error) {
+      toast(error.message);
+      if (state.user) await loadCalendar();
+    } finally { if (control.isConnected) control.disabled = false; }
+  }
   const ACTIONS = {
     "home": async (control, action) => {
       location.hash = `#${action}`; return;
@@ -626,6 +646,14 @@
     },
     "edit-cancel": async (control, action) => {
       state.pane.edit = state.pane.date = null; drawCalendar(); return;
+    },
+    "duty-add": async control => dutyChange(control, "add"),
+    "duty-remove": async control => dutyChange(control, "remove"),
+    "duty-assign": async control => {
+      const select = control.closest("form")?.elements.memberId;
+      if (!select?.value) { toast("Choose a member first."); return; }
+      control.dataset.member = select.value;
+      await dutyChange(control, "add");
     },
     "pane-select": async (control, action) => {
       await selectPaneDate(control.dataset.jump); return;
