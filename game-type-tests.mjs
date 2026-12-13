@@ -32,10 +32,10 @@ async function fixture(t) {
   return { db, request, tokens, filename };
 }
 
-test("the dropdown has the 14 agreed ACBL game types in order with ACBL spelling", () => {
+test("the dropdown has the 14 agreed ACBL game types in order with ACBL spelling, then Online", () => {
   assert.deepEqual(Object.values(GAME_TYPES), ["Club Game", "Club Championship", "Club Appreciation", "Charity", "STaC", "Royal STaC",
     "Club Membership Game", "Junior Fund", "Educational Foundation", "Grass Roots FUNd", "International Fund",
-    "Inter-Club Championship", "Unit Championship", "ACBL-wide Game"]);
+    "Inter-Club Championship", "Unit Championship", "ACBL-wide Game", "Online"]);
   assert.equal(Object.keys(GAME_TYPES)[0], "club-game");
 });
 

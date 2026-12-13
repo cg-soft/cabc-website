@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS games (
   time TEXT NOT NULL DEFAULT '11:30',
   name TEXT NOT NULL DEFAULT '',
   event_type TEXT NOT NULL DEFAULT 'pairs' CHECK(event_type IN ('pairs','teams')),
-  acbl_game_type TEXT NOT NULL DEFAULT 'club-game' CHECK(acbl_game_type IN ('club-game','club-championship','club-appreciation','charity','stac','royal-stac','club-membership','junior-fund','educational-foundation','grass-roots-fund','international-fund','inter-club-championship','unit-championship','acbl-wide'))
+  acbl_game_type TEXT NOT NULL DEFAULT 'club-game' CHECK(acbl_game_type IN ('club-game','club-championship','club-appreciation','charity','stac','royal-stac','club-membership','junior-fund','educational-foundation','grass-roots-fund','international-fund','inter-club-championship','unit-championship','acbl-wide','online'))
 );
 CREATE TABLE IF NOT EXISTS entries (
   game_id INTEGER NOT NULL REFERENCES games(id),

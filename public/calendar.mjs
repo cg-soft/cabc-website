@@ -77,7 +77,7 @@ export function createCalendar(host) {
   const PANE_VIEWS = {
     open: { label: "Dates to register", list: () => panels.openDatesPanel() },
     own: { label: "Schedule", list: () => panels.ownDatesPanel() },
-    types: { label: "Games by ACBL type", list: () => panels.gameTypesPanel(), edit: true },
+    types: { label: "Games by type", list: () => panels.gameTypesPanel(), edit: true },
     schedule: { label: "Schedule", list: () => panels.wildcardPanel(), duty: true }   // Standby and Director
   };
   const paneView = () => PANE_VIEWS[state.view] || (["standby", "director"].includes(wildcardById(state.view)?.type) ? PANE_VIEWS.schedule : null);

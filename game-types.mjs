@@ -17,7 +17,8 @@ export const GAME_TYPES = Object.freeze({
   "international-fund": "International Fund",
   "inter-club-championship": "Inter-Club Championship",
   "unit-championship": "Unit Championship",
-  "acbl-wide": "ACBL-wide Game"
+  "acbl-wide": "ACBL-wide Game",
+  online: "Online"
 });
 export function cleanGameType(value) {
   if (typeof value !== "string" || !Object.hasOwn(GAME_TYPES, value))
