@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+8a79f009b65d";
+  const FRONTEND_VERSION = "1.0.1+f264904db945";
   const EXPECTED_BACKEND_VERSION = "1.0.1+a2e9bdbe9410";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -866,8 +866,8 @@
       const result = await api("/session", "GET", undefined, "json", true);
       if (revision !== authRevision || state.user || !result.remembered) return;
       acceptIdentity(result);
-      if (["#calendar", "#documents", "#help"].includes(location.hash)) route();
-      else if (!location.hash || location.hash === "#login") location.hash = "#calendar";
+      if (!location.hash || location.hash === "#login") location.hash = "#calendar";
+      else route();
     } catch {
       // Missing/expired cookies and offline startup leave normal sign-in available.
       // No credential is copied into browser storage or a URL.
