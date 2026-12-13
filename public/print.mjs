@@ -104,13 +104,16 @@ export function dancecardPrintHtml(ctx, wildcardCard = null, typeFilter = null) 
   }).join("");
 }
 // Puts the sheet on the page, prints it and removes it afterwards.
-export function printSheet(html) {
+export function printSheet(html, suffix = "") {
   document.querySelector(".dancecard-print")?.remove();
   const sheet = document.createElement("div");
   sheet.className = "dancecard-print"; sheet.innerHTML = html;
   // The page policy blocks inline style attributes, so the fitted font size is applied through the style object.
   for (const page of sheet.querySelectorAll(".dc-page")) page.style.setProperty("--dc-size", `${page.dataset.size}pt`);
   document.body.append(sheet); document.body.classList.add("printing-dancecard");
-  addEventListener("afterprint", () => { document.body.classList.remove("printing-dancecard"); sheet.remove(); }, { once: true });
+  // Browsers suggest the page title as the file name when saving as PDF, e.g. "CABC Standby Schedule for 2026".
+  const pageTitle = document.title, heading = sheet.querySelector(".dc-title")?.textContent.trim();
+  if (heading) document.title = `CABC ${heading}${suffix ? ` - ${suffix}` : ""}`;
+  addEventListener("afterprint", () => { document.title = pageTitle; document.body.classList.remove("printing-dancecard"); sheet.remove(); }, { once: true });
   print();
 }

@@ -58,13 +58,14 @@ test("browser smoke test: two-pane views, game editing, roster, sticky layout", 
           });
 
           await t.test("Print loads the print module and builds the sheet", async () => {
-            await page.evaluate(() => { window.print = () => { window.__printed = document.querySelectorAll(".dancecard-print .dc-page").length; }; });
+            await page.evaluate(() => { window.print = () => { window.__printed = document.querySelectorAll(".dancecard-print .dc-page").length; window.__printTitle = document.title; }; });
             for (const label of ["My Own Dates", "Game Types"]) {
               await view(label);
               await page.evaluate(() => { window.__printed = 0; });
               await page.locator('[data-action="print-dancecard"]').first().click();
               await page.waitForFunction(() => window.__printed > 0, null, { timeout: 5000 });
               assert.ok(await page.locator(".dancecard-print .dc-title").first().innerText(), label);
+              assert.match(await page.evaluate(() => window.__printTitle), /^CABC .+ for \d{4}$/, label);
             }
           });
 

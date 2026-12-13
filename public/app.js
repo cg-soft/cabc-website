@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+537f28c6f050";
+  const FRONTEND_VERSION = "1.0.1+553e0fa60525";
   const EXPECTED_BACKEND_VERSION = "1.0.1+4fadd378bef0";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-13", "Saving a printout as PDF suggests a clear file name, such as CABC Roster 2026-12-13."],
     ["2026-12-13", "Printed sheets and the roster now show the club logo in the upper left corner."],
     ["2026-12-13", "Administrators acting for a member can register a guest even in no-guest games."],
     ["2026-12-12", "Administrators have a Reports view: pair frequency, sign-ins and members who never signed in."],
@@ -447,7 +448,8 @@
   // Without a wildcard: the signed-in (or selected) member's own card. With one: who is on that wildcard on each date.
   async function printDancecard(wildcardCard = null, typeFilter = null) {
     const { dancecardPrintHtml, printSheet } = await loadPrint();
-    printSheet(dancecardPrintHtml(printContext(), wildcardCard, typeFilter));
+    // The member's name joins the suggested PDF file name only when an administrator prints for someone else.
+    printSheet(dancecardPrintHtml(printContext(), wildcardCard, typeFilter), !wildcardCard && !typeFilter && actingForMember() ? schedulingMember().name : "");
   }
   function openDialog(title, content) {
     dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${title}</h2>${button("×", "close-dialog", "close-button")}</div>${content}`;
@@ -596,7 +598,12 @@
       return;
     },
     "print-roster": async (control, action) => {
-      document.body.classList.remove("printing-dancecard"); window.print(); return;
+      document.body.classList.remove("printing-dancecard");
+      // The page title becomes the suggested PDF file name.
+      const pageTitle = document.title;
+      document.title = `CABC Roster ${new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })}`;
+      addEventListener("afterprint", () => { document.title = pageTitle; }, { once: true });
+      window.print(); return;
     },
     "print-dancecard": async (control, action) => {
       await printDancecard(state.view ? wildcardById(state.view) : null, state.view === "types" ? (Object.hasOwn(GAME_TYPE_LABELS, state.gameTypeFilter) ? state.gameTypeFilter : "all") : null); return;
