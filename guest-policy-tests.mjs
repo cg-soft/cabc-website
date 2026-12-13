@@ -74,3 +74,44 @@ test("games can exclude guests", async t => {
     });
   } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("games can be marked Online, off by default", async t => {
+  const directory = mkdtempSync(path.join(tmpdir(), "cabc-online-"));
+  let db, server;
+  try {
+    db = openDatabase(path.join(directory, "club.sqlite"), true);
+    const password = "Fictional-online-tests-12345";
+    addMember(db, { name: "QA Admin", email: "admin@example.test", password }, "admin");
+    db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
+    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
+    server.listen(0, "127.0.0.1"); await once(server, "listening");
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const req = async (route, method = "GET", body, token) => {
+      const response = await fetch(`${base}${route}`, { method,
+        headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: response.status, body: await response.json() };
+    };
+    const admin = (await req("/api/login", "POST", { email: "admin@example.test", password })).body.token;
+    const plain = (await req("/api/games", "POST", { name: "Plain", date: "2026-11-02", time: "11:30" }, admin)).body;
+    const online = (await req("/api/games", "POST", { name: "Web", date: "2026-11-09", time: "11:30", gameType: "stac", online: true }, admin)).body;
+    assert.equal(plain.online, false); assert.equal(online.online, true);
+    assert.equal((await req("/api/games", "POST", { name: "Bad", date: "2026-11-16", time: "11:30", online: "yes" }, admin)).status, 400);
+    const flags = async () => {
+      const c = (await req("/api/calendar?month=2026-11", "GET", undefined, admin)).body;
+      return [c.games.map(g => g.online), c.upcomingGames.map(g => g.online)];
+    };
+    assert.deepEqual(await flags(), [[false, true], [false, true]]);
+    const plan = (await req(`/api/games/${plain.id}/manage`, "GET", undefined, admin)).body;
+    assert.equal(plan.game.online, false);
+    const saved = await req(`/api/games/${plain.id}/manage`, "PATCH", { name: "Plain", date: "2026-11-02", time: "11:30", online: true, revision: plan.revision }, admin);
+    assert.equal(saved.status, 200); assert.equal(saved.body.online, true);
+    assert.deepEqual(await flags(), [[true, true], [true, true]]);
+    const again = (await req(`/api/games/${plain.id}/manage`, "GET", undefined, admin)).body;
+    assert.equal((await req(`/api/games/${plain.id}/manage`, "PATCH", { name: "Plain", date: "2026-11-02", time: "11:30", online: false, revision: again.revision }, admin)).status, 200);
+    assert.deepEqual(await flags(), [[false, true], [false, true]]);
+    const last = (await req(`/api/games/${online.id}/manage`, "GET", undefined, admin)).body;
+    assert.equal((await req(`/api/games/${online.id}/manage`, "DELETE", { revision: last.revision, confirm: true }, admin)).status, 200);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key LIKE 'online:%'").get().n, 0);
+  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+});

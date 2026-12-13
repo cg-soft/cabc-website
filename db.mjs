@@ -97,9 +97,6 @@ export function verifySchema(db) {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(name)) missing.push(`trigger ${name}`);
   if (missing.length)
     throw new Error(`Database schema is incomplete (missing ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? ", ..." : ""}). Create a new database with node manage.mjs init, or restore a backup. Startup never changes an existing schema.`);
-  const gamesSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='games'").get()?.sql || "";
-  if (gamesSql && !gamesSql.includes("'online'"))
-    throw new Error("The database needs the Online game type upgrade. Back it up, then run: node manage.mjs upgrade-game-types");
 }
 export const WILDCARD_TYPES = Object.freeze({ "-Unavailable-": "unavailable", "-Standby-": "standby", "-Guest-": "guest", "-Director-": "director" });
 // Only these exact account names receive placeholder behavior; any other member
