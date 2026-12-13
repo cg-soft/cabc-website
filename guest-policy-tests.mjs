@@ -64,6 +64,17 @@ test("games can exclude guests", async t => {
       assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA)).status, 200);
     });
 
+    await t.test("an administrator acting for a member may register a guest even when guests are excluded", async () => {
+      const id = (await req("/api/games", "POST", { name: "Strict", date: "2026-12-21", time: "11:30", guestsAllowed: false }, admin)).body.id;
+      assert.equal((await req(`/api/games/${id}/entry`, "POST", { partnerId: guest }, tokenA)).status, 409);
+      const revision = (await req(`/api/games/${id}/manage`, "GET", undefined, admin)).body.revision;
+      const done = await req(`/api/games/${id}/entry`, "POST", { memberId: c, partnerId: guest, confirm: true, revision }, admin);
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+      assert.equal(db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(id, c).partner_id, guest);
+      const plan = (await req(`/api/games/${id}/manage`, "GET", undefined, admin)).body;
+      assert.equal((await req(`/api/games/${id}/manage`, "DELETE", { revision: plan.revision, confirm: true }, admin)).status, 200);
+    });
+
     await t.test("a game created without guests, and deleting a game clears its flag", async () => {
       const made = await req("/api/games", "POST", { name: "Closed", date: "2026-11-09", time: "11:30", guestsAllowed: false }, admin);
       assert.equal(made.body.guestsAllowed, false);

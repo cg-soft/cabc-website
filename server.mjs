@@ -622,7 +622,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           if (!partnerMember || partnerMember.active !== 1) throw new HttpError(409, "That member is no longer available. Choose another partner.");
           const type = wildcardType(partnerMember.name);
           if (type === "director") admin(context.actor);
-          if (type === "guest" && !guestsAllowed(gameId)) throw new HttpError(409, "This game does not admit guests.");
+          if (type === "guest" && !guestsAllowed(gameId) && !(context.actor.role === "admin" && context.actor.id !== user.id)) throw new HttpError(409, "This game does not admit guests.");
           partnerIsPlaceholder = !!type;
           if (partnerIsPlaceholder) {
             // Overbookable placeholder: the assignment is stored once, from the

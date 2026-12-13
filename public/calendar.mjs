@@ -115,12 +115,13 @@ export function createCalendar(host) {
     const standbyMembers = list.filter(e => partnerWildcardType(e.partner_id) === "standby");
     const directors = list.filter(e => partnerWildcardType(e.partner_id) === "director");
     const name = id => members.find(m => m.id === id)?.name || "Member";
+    const acting = actingForMember();
     const available = members.filter(m => m.active !== 0 && m.id !== schedulingMember().id &&
       (state.user.role === "admin" || partnerWildcardType(m.id) !== "director") &&
-      (game.guests_allowed !== false || partnerWildcardType(m.id) !== "guest") &&
+      (game.guests_allowed !== false || acting || partnerWildcardType(m.id) !== "guest") &&
       (wildcardById(m.id) || !list.find(e => e.member_id === m.id)?.partner_id));
     const closed = game.date < today;
-    const acting = actingForMember(), subject = esc(schedulingMember().name);
+    const subject = esc(schedulingMember().name);
     const cancelLabel = acting ? `Cancel registration for ${subject}` : "Cancel my registration";
     let registration = "";
     if (closed) registration = '<p class="closed-note">Registration for this date is closed.</p>';
