@@ -563,3 +563,14 @@ dialog .small-note{margin-bottom:var(--space-5)}
 @media screen and (min-width:801px){
   .calendar-layout>aside.dance-card,.roster-layout>.roster-detail{position:sticky;top:112px;max-height:calc(100vh - 128px);overflow-y:auto;overscroll-behavior:contain}
 }
+.report{border:1px solid var(--line);border-radius:8px;background:var(--white);margin-bottom:var(--space-4)}
+.report>summary{display:flex;justify-content:space-between;gap:var(--space-4);align-items:baseline;padding:var(--space-4) var(--space-5);cursor:pointer;font-weight:600;font-size:var(--text-lg)}
+.report-count{font-size:.875rem;font-weight:400;color:var(--muted)}
+.report-body{padding:0 var(--space-5) var(--space-5)}
+.report-body>.small-note{margin:0 0 var(--space-3)}
+.report-period{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-3);font-size:.875rem}
+.report-period select{width:auto}
+.report-scroll{overflow-x:auto}
+.report-table{width:100%;border-collapse:collapse;font-size:.875rem}
+.report-table th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:var(--space-2) var(--space-3) var(--space-2) 0;white-space:nowrap}
+.report-table td{padding:var(--space-2) var(--space-3) var(--space-2) 0;border-bottom:1px solid var(--line);vertical-align:top}

@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+94d80dbc2b2e";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+717c1f979bce";
+  const FRONTEND_VERSION = "1.0.1+8a79f009b65d";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+a2e9bdbe9410";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-12", "Administrators have a Reports view: pair frequency, sign-ins and members who never signed in."],
     ["2026-12-12", "Games can be marked Online with a checkbox on Add and Edit game."],
     ["2026-12-12", "Games can exclude guests; the Guests allowed box on Add and Edit game unregisters guest pairs."],
     ["2026-12-12", "Standby and Director views list every date; sign up for standby, or administrators assign."],
@@ -94,7 +95,7 @@
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts")] : []), option("about", "About")].join("");
+      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -210,6 +211,7 @@
     else if (screen === "profile" && state.user) void renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderAccounts(); }
+    else if (screen === "reports" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderReports(); }
     else renderLogin();
     window.scrollTo(0, 0);
   }
@@ -891,6 +893,21 @@
   // The Add member and Deactivate buttons on the Accounts page.
   async function accountsAction(run) {
     try { run(await loadAccounts()); } catch { toast("Accounts could not be loaded. Reload the page and try again."); }
+  }
+  // The Reports page (administrators) lives in reports-page.mjs and is loaded the first time it is opened.
+  let reportsScreen = null;
+  async function renderReports() {
+    const identity = sessionIdentity();
+    try {
+      reportsScreen ||= (await importModule("reports-page.mjs"))
+        .createReports({ state, app, api, esc, button, header, viewControl, loadViewWildcards });
+    } catch {
+      if (sessionIdentity() === identity && location.hash === "#reports")
+        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
+          '<main class="profile-page members-page"><p class="form-error" role="alert">Reports could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#reports") reportsScreen.render();
   }
   // The Profile page lives in profile-page.mjs and is loaded the first time it is opened.
   let profileScreen = null;

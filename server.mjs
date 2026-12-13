@@ -7,6 +7,7 @@ import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
+import { pairFrequency, logins as loginReport, neverLoggedIn, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
 import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
 import { validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
@@ -323,6 +324,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     { methods: ["GET"], path: "/api/roster", run: async ({ req, res, url, route, body, user, reply, match }) => {
       // Any signed-in member may read the active roster; inactive members are administrator-only.
       return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
+    } },
+    { methods: ["GET"], path: "/api/reports", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const days = reportDays(url.searchParams.get("days"));
+      if (days === null) throw new HttpError(400, "Choose a number of days between 1 and 99999.");
+      const date = today();
+      return reply(200, { today: date, pairFrequency: pairFrequency(db, date), logins: loginReport(db, days), neverLoggedIn: neverLoggedIn(db) });
     } },
     { methods: ["GET"], path: "/api/members/manage", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);
@@ -695,7 +703,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const route = url.pathname;
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
-        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/calendar.mjs": "calendar.mjs",
+        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
           "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",
