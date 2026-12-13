@@ -6,7 +6,7 @@ export function createRoster(host) {
   function render() {
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-      `<main class="roster-page"><div class="roster-heading"><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
+      `<main class="roster-page"><div class="roster-heading"><img class="print-logo" src="./club-logo.png" alt=""><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
       <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div class="roster-layout"><div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div><aside id="roster-detail" class="dance-card roster-detail" aria-label="Member details" tabindex="-1"></aside></div></main>`;
     document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });

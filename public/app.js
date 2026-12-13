@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+0c25a6741339";
+  const FRONTEND_VERSION = "1.0.1+537f28c6f050";
   const EXPECTED_BACKEND_VERSION = "1.0.1+4fadd378bef0";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-13", "Printed sheets and the roster now show the club logo in the upper left corner."],
     ["2026-12-13", "Administrators acting for a member can register a guest even in no-guest games."],
     ["2026-12-12", "Administrators have a Reports view: pair frequency, sign-ins and members who never signed in."],
     ["2026-12-12", "Games can be marked Online with a checkbox on Add and Edit game."],

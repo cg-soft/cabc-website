@@ -99,7 +99,7 @@ export function dancecardPrintHtml(ctx, wildcardCard = null, typeFilter = null) 
         rows += `<li class="dc-month"><ul class="dc-month-rows">${inner}</ul></li>`;
         from = to;
       }
-      return `<section class="dc-page" data-size="${size}"><h1 class="dc-title">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows${typeFilter ? " dc-wrap" : ""}">${rows}</ul></section>`;
+      return `<section class="dc-page" data-size="${size}"><h1 class="dc-title"><img class="print-logo" src="./club-logo.png" alt="">${esc(heading)} for ${year}${index ? " (continued)" : ""}</h1><ul class="dc-rows${typeFilter ? " dc-wrap" : ""}">${rows}</ul></section>`;
     }).join("");
   }).join("");
 }

@@ -533,13 +533,16 @@ dialog .small-note{margin-bottom:var(--space-5)}
 
 /* My Own Dates: printable dance card, two columns, one line per date. */
 .dancecard-print{display:none}
+.print-logo{display:none}
 .dance-date-header>button{margin-left:auto;flex:none}
 @media print{
   body.printing-dancecard>*:not(.dancecard-print){display:none!important}
   body.printing-dancecard .dancecard-print{display:block;color:#000;background:#fff}
+  .print-logo{display:block;flex:none;width:auto;height:.55in}
+  .roster-heading{display:flex;align-items:center;gap:10pt}
   .dc-page{break-after:page}
   .dc-page:last-child{break-after:auto}
-  .dc-title{font-size:20pt;font-weight:400;margin:0 0 10pt;padding-bottom:6pt;border-bottom:1.5pt solid #000}
+  .dc-title{display:flex;align-items:center;gap:10pt;font-size:20pt;font-weight:400;margin:0 0 10pt;padding-bottom:6pt;border-bottom:1.5pt solid #000}
   .dc-rows{list-style:none;margin:0;padding:0;column-count:2;column-gap:28pt;column-fill:balance;font-size:var(--dc-size,12pt)}
   .dc-row{display:grid;grid-template-columns:3.6em minmax(0,1fr);column-gap:0;line-height:1.6;border-bottom:.5pt solid #888;break-inside:avoid;white-space:nowrap;overflow:hidden}
   .dc-row>span:last-child{overflow:hidden;text-overflow:ellipsis;padding-left:.5em}
