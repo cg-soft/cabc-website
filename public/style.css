@@ -577,3 +577,8 @@ dialog .small-note{margin-bottom:var(--space-5)}
 .report-table{width:100%;border-collapse:collapse;font-size:.875rem}
 .report-table th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:var(--space-2) var(--space-3) var(--space-2) 0;white-space:nowrap}
 .report-table td{padding:var(--space-2) var(--space-3) var(--space-2) 0;border-bottom:1px solid var(--line);vertical-align:top}
+.feed-link{margin-bottom:var(--space-4)}
+.feed-link input{width:100%}
+.feed-actions{display:flex;flex-wrap:wrap;gap:var(--space-3);margin:var(--space-3) 0}
+a.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:5px;padding:var(--space-2) var(--space-5);font-size:var(--text-sm);font-weight:500;text-decoration:none;cursor:pointer}
+a.button.primary{background:var(--green);color:#fff;border-color:var(--green)}

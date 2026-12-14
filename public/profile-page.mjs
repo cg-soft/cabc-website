@@ -30,7 +30,10 @@ export function createProfile(host) {
       const id = actingForMember() ? state.actingMemberId : null;
       const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
-      container.innerHTML = sections(data);
+      const feed = data.delegated ? null : await api("/calendar/feed");
+      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
+      container.innerHTML = sections(data, feed);
+      wireFeed(container, feed);
     } catch (error) {
       if (sessionIdentity() !== identity || !container.isConnected) return;
       if (actingForMember()) {
@@ -40,7 +43,48 @@ export function createProfile(host) {
       container.innerHTML = `<p class="form-error" role="alert">${esc(error.message)}</p>`;
     } finally { if (container.isConnected) container.setAttribute("aria-busy", "false"); }
   }
-  function sections(data) {
+  // Calendar subscription (own profile only). The private link is shown once, when it is created.
+  function feedSection(feed) {
+    if (!feed) return "";
+    return `<section class="profile-section" id="feed-section"><h2>Calendar subscription</h2>
+      <p class="small-note">Subscribe once and your phone keeps a calendar of your games up to date by itself, including the past 30 days. Treat the link like a password: anyone who has it can see your games and partners.</p>
+      <div class="feed-link" hidden><label>Your private link<input type="text" readonly data-feed-url aria-label="Private calendar link"></label>
+        <div class="feed-actions"><a class="button primary" data-feed-subscribe>Subscribe on this device</a><button type="button" data-feed-copy>Copy link</button></div>
+        <p class="small-note">On an iPhone you can also use Settings, Calendar, Accounts, Add Account, Other, Add Subscribed Calendar and paste the link. This link is only shown now.</p></div>
+      <p class="form-error" role="alert"></p>
+      <div class="feed-actions"><button type="button" class="primary" data-feed-create>${feed.active ? "Create a new link" : "Create link"}</button>${feed.active ? '<button type="button" data-feed-stop>Stop sharing</button>' : ""}</div>
+      ${feed.active ? '<p class="small-note" data-feed-note>A link is active. Creating a new link stops the old one.</p>' : ""}</section>`;
+  }
+  function wireFeed(container, feed) {
+    const section = container.querySelector("#feed-section");
+    if (!section || !feed) return;
+    const error = section.querySelector(".form-error");
+    const run = async (control, task) => {
+      error.textContent = ""; control.disabled = true;
+      try { await task(); } catch (failure) { error.textContent = failure.message; } finally { control.disabled = false; }
+    };
+    section.querySelector("[data-feed-create]").addEventListener("click", event => run(event.currentTarget, async () => {
+      if (feed.active && !confirm("Creating a new link stops the old one. Calendars using the old link will stop updating. Continue?")) return;
+      const result = await api("/calendar/feed", "POST", {});
+      const url = `${location.origin}${result.path}`;
+      section.querySelector("[data-feed-url]").value = url;
+      section.querySelector("[data-feed-subscribe]").href = `webcal://${location.host}${result.path}`;
+      section.querySelector(".feed-link").hidden = false;
+      section.querySelector("[data-feed-note]")?.remove();
+      toast("Calendar link created.");
+    }));
+    section.querySelector("[data-feed-copy]")?.addEventListener("click", async () => {
+      const field = section.querySelector("[data-feed-url]");
+      try { await navigator.clipboard.writeText(field.value); toast("Link copied."); } catch { field.select(); toast("Select the link and copy it."); }
+    });
+    section.querySelector("[data-feed-stop]")?.addEventListener("click", event => run(event.currentTarget, async () => {
+      if (!confirm("Stop sharing? Calendars using your link will stop updating.")) return;
+      await api("/calendar/feed", "DELETE", {});
+      toast("Calendar link stopped.");
+      void load();
+    }));
+  }
+  function sections(data, feed = null) {
     const other = data.delegated, name = esc(data.member.name);
     const attrs = `data-member="${data.member.id}" data-delegated="${other}" data-name="${name}"`;
     const who = other ? `${name}’s` : "your";
@@ -71,6 +115,7 @@ export function createProfile(host) {
       <p class="profile-identity"><strong>${name}</strong><span>${esc(data.member.email)}</span></p>
       <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. These details appear on the club roster, which every member can view and print.</p>${contact}</section>
       <section class="profile-section"><h2>Email notifications</h2>${email}</section>
+      ${feedSection(feed)}
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
   // Saves one of the three Profile forms. Errors go back to the page's shared submit handler.

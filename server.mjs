@@ -126,6 +126,21 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       throw new HttpError(400, "Choose a current or future date and a valid time.");
   }
   // Guests are allowed by default; a game that excludes them is flagged in the metadata table.
+  // Calendar export and subscription feed. Dates marked Unavailable are not games and are never listed.
+  const FEED_PAST_DAYS = 30;
+  const daysBefore = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+  const feedKey = hash => `feed:${hash}`, feedMemberKey = id => `feed-member:${id}`;
+  function revokeFeed(memberId) {
+    const current = db.prepare("SELECT value FROM metadata WHERE key=?").get(feedMemberKey(memberId));
+    if (current) db.prepare("DELETE FROM metadata WHERE key IN (?,?)").run(feedKey(current.value), feedMemberKey(memberId));
+  }
+  function calendarGames(memberId, from) {
+    return db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
+      .all(memberId, from).filter(row => wildcardType(row.partnerName) !== "unavailable")
+      .map(({ partnerName, acbl_game_type, ...game }) => ({ ...game, name: game.name ? gameTitle({ name: game.name, acbl_game_type }, "") : "",
+        directing: wildcardType(partnerName) === "director", standby: wildcardType(partnerName) === "standby",
+        partner: partnerName && !wildcardType(partnerName) ? partnerName : wildcardType(partnerName) === "guest" ? "Guest" : "" }));
+  }
   const noGuestKey = id => `no-guests:${id}`;
   const noGuestGames = () => new Set(db.prepare("SELECT key FROM metadata WHERE key LIKE 'no-guests:%'").all().map(row => Number(row.key.slice(10))));
   const guestsAllowed = id => !db.prepare("SELECT 1 FROM metadata WHERE key=?").get(noGuestKey(id));
@@ -367,7 +382,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         if (!current || current.active !== 1 || wildcardType(current.name))
           throw new HttpError(409, "This member changed. Close the form and select the member again.");
         db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
-        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id); revokeFeed(id);
         auditProfile(db, actor, { id, name: current.name }, "password-reset");
       });
       passwordAttempts.delete(user.id);
@@ -393,7 +408,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         db.prepare("DELETE FROM entries WHERE member_id=? AND game_id IN (SELECT id FROM games WHERE date>=?)").run(id, plan.today);
         db.prepare("UPDATE members SET active=0,deactivated_at=?,deactivated_by=? WHERE id=?")
           .run(new Date().toISOString(), actor.id, id);
-        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(id); revokeFeed(id);
         for (const snapshot of notificationSnapshots)
           queueChanges(db, { ...snapshot, after: entrySnapshot(db, snapshot.game.id), actor });
         return { ok: true, self: id === actor.id, registrationCount: plan.registrationCount, teamCount: plan.teamCount };
@@ -402,18 +417,36 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       return reply(200, result);
     } },
     { methods: ["GET"], path: "/api/calendar/export.ics", run: async ({ req, res, url, route, body, user, reply, match }) => {
-      // Dates marked Unavailable are not games and are never exported.
-      const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
-        .all(user.id, today()).filter(row => wildcardType(row.partnerName) !== "unavailable");
+      const games = calendarGames(user.id, today());
       if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
-      const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: game.name ? gameTitle({ name: game.name, acbl_game_type }, "") : "", directing: wildcardType(partnerName) === "director", standby: wildcardType(partnerName) === "standby", partner: partnerName && !wildcardType(partnerName) ? partnerName : wildcardType(partnerName) === "guest" ? "Guest" : "" })));
       res.writeHead(200, {
         "Content-Type": "text/calendar; charset=utf-8",
         "Content-Disposition": 'attachment; filename="cabc-my-games.ics"',
         "Cache-Control": "private, no-store"
       });
-      res.end(content);
+      res.end(registeredGamesCalendar(games));
       return;
+    } },
+    // Private subscription link: the secret in the path is the credential, so only its hash is stored.
+    { methods: ["GET"], path: /^\/api\/calendar\/feed\/([a-f0-9]{64})\.ics$/, public: true, run: async ({ req, res, match }) => {
+      const found = db.prepare("SELECT value FROM metadata WHERE key=?").get(feedKey(hashToken(match[1])));
+      const member = found && db.prepare("SELECT id,name,active FROM members WHERE id=?").get(Number(found.value));
+      if (!member || member.active !== 1 || wildcardType(member.name)) throw new HttpError(404, "This calendar link is not valid.");
+      res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, no-store" });
+      res.end(registeredGamesCalendar(calendarGames(member.id, daysBefore(today(), FEED_PAST_DAYS)), new Date(), { refresh: true }));
+      return;
+    } },
+    { methods: ["GET", "POST", "DELETE"], path: "/api/calendar/feed", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      if (req.method === "GET") return reply(200, { active: !!db.prepare("SELECT 1 FROM metadata WHERE key=?").get(feedMemberKey(user.id)) });
+      if (req.method === "DELETE") { revokeFeed(user.id); return reply(200, { active: false }); }
+      // Creating a link replaces any earlier one, which stops working at once.
+      const secret = randomBytes(32).toString("hex");
+      transaction(db, () => {
+        revokeFeed(user.id);
+        db.prepare("INSERT INTO metadata VALUES(?,?)").run(feedKey(hashToken(secret)), String(user.id));
+        db.prepare("INSERT INTO metadata VALUES(?,?)").run(feedMemberKey(user.id), hashToken(secret));
+      });
+      return reply(200, { active: true, path: `/api/calendar/feed/${secret}.ics` });
     } },
     { methods: ["POST"], path: "/api/password", run: async ({ req, res, url, route, body, user, reply, match }) => {
       const { currentPassword, newPassword, confirmPassword } = body;
@@ -438,7 +471,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           .run(replacement, user.id, member.password);
         if (changed.changes !== 1)
           throw new HttpError(409, "Your account changed. Please sign in again before retrying.");
-        db.prepare("DELETE FROM sessions WHERE member_id=?").run(user.id);
+        db.prepare("DELETE FROM sessions WHERE member_id=?").run(user.id); revokeFeed(user.id);
       });
       passwordAttempts.delete(user.id);
       res.setHeader("Set-Cookie", cookieHeader());

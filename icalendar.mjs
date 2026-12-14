@@ -20,11 +20,13 @@ function fold(line) {
 // "CABC directing", "CABC standby", "CABC with <partner>", or plain "CABC" when no partner is named.
 const summary = game => game.directing ? "CABC directing" : game.standby ? "CABC standby" : game.partner ? `CABC with ${game.partner}` : "CABC";
 
-export function registeredGamesCalendar(games, now = new Date()) {
+export function registeredGamesCalendar(games, now = new Date(), { refresh = false } = {}) {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Chinese American Bridge Club//Registered games//EN",
     "CALSCALE:GREGORIAN", "X-WR-CALNAME:CABC - My registered games",
+    // A subscribed calendar asks the phone to check back about every six hours.
+    ...(refresh ? ["REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"] : []),
     // Modern US Pacific daylight-saving rules, applicable to this club's future games.
     "BEGIN:VTIMEZONE", "TZID:America/Los_Angeles",
     "BEGIN:DAYLIGHT", "DTSTART:20070311T020000", "TZOFFSETFROM:-0800",

@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+2d940132a400";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+8af42e719835";
+  const FRONTEND_VERSION = "1.0.1+9f89dacb19d5";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+4a0a73899db5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-14", "Profile can create a private calendar link that keeps your phone calendar up to date."],
     ["2026-12-14", "Exported events read CABC with partner, CABC standby or CABC directing; Unavailable is skipped."],
     ["2026-12-14", "Exported calendar events now last three hours instead of having no length."],
     ["2026-12-13", "Saving a printout as PDF suggests a clear file name, such as CABC Roster 2026-12-13."],
