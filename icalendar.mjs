@@ -17,6 +17,9 @@ function fold(line) {
   return parts.join("\r\n");
 }
 
+// "CABC directing", "CABC standby", "CABC with <partner>", or plain "CABC" when no partner is named.
+const summary = game => game.directing ? "CABC directing" : game.standby ? "CABC standby" : game.partner ? `CABC with ${game.partner}` : "CABC";
+
 export function registeredGamesCalendar(games, now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const lines = [
@@ -42,8 +45,8 @@ export function registeredGamesCalendar(games, now = new Date()) {
       `DTSTAMP:${stamp}`,
       `DTSTART;TZID=America/Los_Angeles:${game.date.replace(/-/g, "")}T${game.time.replace(":", "")}00`,
       "DURATION:PT3H",
-      `SUMMARY:${text(game.name || "Chinese American Bridge Club")}`,
-      `DESCRIPTION:${text((game.directing ? "You are assigned to direct this game at Chinese American Bridge Club." : "Duplicate bridge at Chinese American Bridge Club.") + "\nA snapshot of your registration. Check the club website for changes.")}`,
+      `SUMMARY:${text(summary(game))}`,
+      `DESCRIPTION:${text((game.directing ? "You are assigned to direct this game at Chinese American Bridge Club." : game.standby ? "You are on standby for this game at Chinese American Bridge Club." : "Duplicate bridge at Chinese American Bridge Club.") + (game.name ? `\nGame: ${game.name}` : "") + "\nA snapshot of your registration. Check the club website for changes.")}`,
       "URL:https://cabc.club/#calendar",
       "CLASS:PRIVATE", "END:VEVENT"
     );

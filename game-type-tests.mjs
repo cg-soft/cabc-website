@@ -91,7 +91,7 @@ test("labels, emails, calendar files and the pair report name non-default types"
   const mail = renderMail({ kind: "registered", memberName: "Jamie Wu", game: { id: 1, date: "2098-01-05", time: "11:30", name: "", acbl_game_type: "stac" }, partner: null }, "token");
   assert.match(mail.subject, /STaC/);
   assert.match(renderMail({ kind: "registered", memberName: "Jamie Wu", game: { id: 1, date: "2098-01-05", time: "11:30", name: "" }, partner: null }, "token").subject, /Club game/);
-  assert.match(registeredGamesCalendar([{ id: 1, date: "2098-01-05", time: "11:30", name: gameTitle({ name: "", acbl_game_type: "stac" }, "") }]), /SUMMARY:STaC/);
+  assert.match(registeredGamesCalendar([{ id: 1, date: "2098-01-05", time: "11:30", name: gameTitle({ name: "", acbl_game_type: "stac" }, "") }]), /Game: STaC/);
   const f = await fixture(t);
   f.db.prepare("INSERT INTO games(date,time,name,event_type,acbl_game_type) VALUES('2098-01-05','11:30','','teams','charity')").run();
   assert.match(describePairs(upcomingPairs(f.db, "2098-01-01")), /\[teams\] \[Charity\]/);

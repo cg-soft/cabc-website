@@ -402,10 +402,11 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       return reply(200, result);
     } },
     { methods: ["GET"], path: "/api/calendar/export.ics", run: async ({ req, res, url, route, body, user, reply, match }) => {
+      // Dates marked Unavailable are not games and are never exported.
       const games = db.prepare(`SELECT g.id,g.date,g.time,g.name,g.acbl_game_type,g.event_type,p.name AS partnerName FROM games g JOIN entries e ON e.game_id=g.id LEFT JOIN members p ON p.id=e.partner_id WHERE e.member_id=? AND g.date>=? ORDER BY g.date,g.time,g.id`)
-        .all(user.id, today());
+        .all(user.id, today()).filter(row => wildcardType(row.partnerName) !== "unavailable");
       if (!games.length) throw new HttpError(404, "You have no registered games for today or later to export.");
-      const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: gameTitle({ name: game.name, acbl_game_type }, ""), directing: wildcardType(partnerName) === "director" })));
+      const content = registeredGamesCalendar(games.map(({ partnerName, acbl_game_type, event_type, ...game }) => ({ ...game, name: game.name ? gameTitle({ name: game.name, acbl_game_type }, "") : "", directing: wildcardType(partnerName) === "director", standby: wildcardType(partnerName) === "standby", partner: partnerName && !wildcardType(partnerName) ? partnerName : wildcardType(partnerName) === "guest" ? "Guest" : "" })));
       res.writeHead(200, {
         "Content-Type": "text/calendar; charset=utf-8",
         "Content-Disposition": 'attachment; filename="cabc-my-games.ics"',

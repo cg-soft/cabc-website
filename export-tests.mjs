@@ -29,23 +29,23 @@ test("iCalendar formatting", async t => {
   await t.test("text escapes delimiters, backslashes and injection-shaped newlines", () => {
     const text = registeredGamesCalendar([{ ...fixture, name: "Pairs, A; B\\C\r\nEND:VEVENT\nBEGIN:VEVENT\u0000" }], now);
     const logical = unfold(text);
-    assert.match(logical, /SUMMARY:Pairs\\, A\\; B\\\\C\\nEND:VEVENT\\nBEGIN:VEVENT\r\n/);
+    assert.match(logical, /Game: Pairs\\, A\\; B\\\\C\\nEND:VEVENT\\nBEGIN:VEVENT\\n/);
     assert.equal(text.split("\r\nBEGIN:VEVENT\r\n").length - 1, 1);
     assert.equal(text.split("\r\nEND:VEVENT\r\n").length - 1, 1);
     assert.doesNotMatch(text, /\u0000/);
   });
   await t.test("long Unicode lines fold at 75 UTF-8 octets without corrupting text", () => {
     const name = "橋牌".repeat(35) + " ♠️";
-    const text = registeredGamesCalendar([{ ...fixture, name }], now);
+    const text = registeredGamesCalendar([{ ...fixture, name: "x", partner: name }], now);
     assert.ok(text.split("\r\n").every(line => Buffer.byteLength(line, "utf8") <= 75));
-    assert.ok(unfold(text).includes(`SUMMARY:${name}\r\n`));
+    assert.ok(unfold(text).includes(`SUMMARY:CABC with ${name}\r\n`));
     assert.equal(Buffer.from(text).toString("utf8"), text);
   });
   await t.test("UID is stable across exports and renames; blank names have a fallback", () => {
     const first = registeredGamesCalendar([fixture], now);
     const second = registeredGamesCalendar([{ ...fixture, name: "" }], new Date("2026-03-08T12:34:56Z"));
     assert.equal(/UID:(.+)/.exec(first)[1], /UID:(.+)/.exec(second)[1]);
-    assert.match(second, /SUMMARY:Chinese American Bridge Club/);
+    assert.match(second, /SUMMARY:CABC\r\n/);
     assert.throws(() => registeredGamesCalendar([{ ...fixture, time: "11:30\nBEGIN:VEVENT" }]));
   });
   await t.test("apex-domain link preserves the exact legacy event identity", () => {
@@ -109,11 +109,12 @@ test("authenticated registered-games export", async t => {
       assert.equal((body.match(/BEGIN:VEVENT/g) || []).length, 3);
       for (const id of [2, 3, 4]) assert.ok(body.includes(`UID:cabc-game-${id}-`));
       assert.doesNotMatch(body, /Past registered game|Other members only/);
-      assert.doesNotMatch(body, /Alice Private|Bob Private|Owner Private|example\.test|Export-fixture/);
+      assert.doesNotMatch(body, /Alice Private|Owner Private|example\.test|Export-fixture/);
       assert.ok(!body.includes(token));
       assert.match(body, /URL:https:\/\/cabc\.club\/#calendar/);
       assert.match(body, /UID:cabc-game-2-2026-03-07@bridge\.cabc\.club\r\n/);
-      assert.match(body, /SUMMARY:Chinese American Bridge Club/);
+      assert.match(body, /SUMMARY:CABC\r\n/);
+      assert.match(body, /SUMMARY:CABC with Bob Private\r\n/);
       assert.deepEqual(snapshot(), before);
     });
     await t.test("partners receive the same event identity, not another account's schedule", async () => {
@@ -123,7 +124,7 @@ test("authenticated registered-games export", async t => {
       assert.equal(/UID:cabc-game-3-.+/.exec(a)[0], /UID:cabc-game-3-.+/.exec(b)[0]);
     });
     await t.test("administrator export is also restricted to that administrator's registrations", async () => {
-      const body = await (await get(admin)).text();
+      const body = unfold(await (await get(admin)).text());
       assert.equal((body.match(/BEGIN:VEVENT/g) || []).length, 1);
       assert.match(body, /Other members only/);
       assert.doesNotMatch(body, /Today Duplicate|Spring Duplicate/);
@@ -140,9 +141,22 @@ test("authenticated registered-games export", async t => {
       const res = await fetch(base + "/api/games/3/entry", { method: "DELETE",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
       assert.equal(res.status, 200);
-      assert.doesNotMatch(await (await get(token)).text(), /Spring Duplicate/);
-      assert.match(await (await get(other)).text(), /Spring Duplicate/);
+      assert.doesNotMatch(unfold(await (await get(token)).text()), /Spring Duplicate/);
+      assert.match(unfold(await (await get(other)).text()), /Spring Duplicate/);
       assert.equal(db.prepare("SELECT partner_id FROM entries WHERE game_id=3 AND member_id=?").get(bob).partner_id, null);
+    });
+    await t.test("director and standby are named, Unavailable dates are not exported", async () => {
+      const ids = {};
+      for (const name of ["-Unavailable-", "-Standby-", "-Director-"])
+        ids[name] = addMember(db, { name, email: `${name.slice(1, -1).toLowerCase()}@example.test`, password: "Export-fixture-password-12345" });
+      const add = db.prepare("INSERT INTO games(id,date,time,name) VALUES(?,?,?,?)");
+      add.run(6, "2026-12-01", "11:30", ""); add.run(7, "2026-12-08", "11:30", ""); add.run(8, "2026-12-15", "11:30", "");
+      const entry = db.prepare("INSERT INTO entries VALUES(?,?,?)");
+      entry.run(6, alice, ids["-Unavailable-"]); entry.run(7, alice, ids["-Standby-"]); entry.run(8, alice, ids["-Director-"]);
+      const body = unfold(await (await get(token)).text());
+      assert.ok(!body.includes("UID:cabc-game-6-"));
+      assert.match(body, /UID:cabc-game-7-[^\r]*\r\n[\s\S]*?SUMMARY:CABC standby\r\n/);
+      assert.match(body, /UID:cabc-game-8-[^\r]*\r\n[\s\S]*?SUMMARY:CABC directing\r\n/);
     });
     await t.test("logout invalidates exports and serializer source is not publicly served", async () => {
       await fetch(base + "/api/logout", { method: "POST",
@@ -154,4 +168,13 @@ test("authenticated registered-games export", async t => {
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     db?.close(); rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("iCalendar event names", () => {
+  const base = { id: 1, date: "2026-03-08", time: "11:30", name: "" };
+  const summary = game => /SUMMARY:(.+)\r\n/.exec(registeredGamesCalendar([{ ...base, ...game }]))[1];
+  assert.equal(summary({ partner: "Jamie Wu" }), "CABC with Jamie Wu");
+  assert.equal(summary({}), "CABC");
+  assert.equal(summary({ directing: true }), "CABC directing");
+  assert.equal(summary({ standby: true }), "CABC standby");
 });
