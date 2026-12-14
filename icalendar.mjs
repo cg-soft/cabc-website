@@ -1,5 +1,5 @@
 // Dependency-free iCalendar export. Games store Pacific local start times only.
-// No end time is invented: DTSTART without DTEND/DURATION is valid iCalendar.
+// Games do not store an end time, so every exported event lasts a fixed three hours.
 const text = value => String(value)
   .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
   .replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n")
@@ -41,6 +41,7 @@ export function registeredGamesCalendar(games, now = new Date()) {
       `UID:cabc-game-${game.id}-${game.date}@bridge.cabc.club`,
       `DTSTAMP:${stamp}`,
       `DTSTART;TZID=America/Los_Angeles:${game.date.replace(/-/g, "")}T${game.time.replace(":", "")}00`,
+      "DURATION:PT3H",
       `SUMMARY:${text(game.name || "Chinese American Bridge Club")}`,
       `DESCRIPTION:${text((game.directing ? "You are assigned to direct this game at Chinese American Bridge Club." : "Duplicate bridge at Chinese American Bridge Club.") + "\nA snapshot of your registration. Check the club website for changes.")}`,
       "URL:https://cabc.club/#calendar",

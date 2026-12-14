@@ -17,11 +17,12 @@ test("iCalendar formatting", async t => {
     assert.match(text, /^BEGIN:VCALENDAR\r\nVERSION:2.0\r\n/);
     assert.match(text, /DTSTAMP:20260307T123456Z\r\n/);
     assert.match(text, /DTSTART;TZID=America\/Los_Angeles:20260308T113000\r\n/);
+    assert.match(text, /DTSTART;TZID=America\/Los_Angeles:20260308T113000\r\nDURATION:PT3H\r\n/);
     assert.match(text, /TZOFFSETFROM:-0800\r\nTZOFFSETTO:-0700/);
     assert.match(text, /RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU/);
     assert.match(text, /TZOFFSETFROM:-0700\r\nTZOFFSETTO:-0800/);
     assert.match(text, /RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU/);
-    assert.doesNotMatch(text, /\r\n(?:DTEND|DURATION|ATTENDEE|ORGANIZER|VALARM)[:;]/);
+    assert.doesNotMatch(text, /\r\n(?:DTEND|ATTENDEE|ORGANIZER|VALARM)[:;]/);
     assert.match(text, /END:VEVENT\r\nEND:VCALENDAR\r\n$/);
     assert.doesNotMatch(text.replaceAll("\r\n", ""), /[\r\n]/);
   });

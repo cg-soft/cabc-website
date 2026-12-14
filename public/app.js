@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+553e0fa60525";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+4fadd378bef0";
+  const FRONTEND_VERSION = "1.0.1+4cfd86765472";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+2fc90a3e110e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-14", "Exported calendar events now last three hours instead of having no length."],
     ["2026-12-13", "Saving a printout as PDF suggests a clear file name, such as CABC Roster 2026-12-13."],
     ["2026-12-13", "Printed sheets and the roster now show the club logo in the upper left corner."],
     ["2026-12-13", "Administrators acting for a member can register a guest even in no-guest games."],
