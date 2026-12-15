@@ -388,6 +388,32 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       passwordAttempts.delete(user.id);
       return reply(200, { ok: true });
     } },
+    // Promote or demote an administrator. Self-demotion and removing the last other active administrator are refused.
+    { methods: ["POST"], path: /^\/api\/members\/(\d+)\/role$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
+      admin(user);
+      const id = Number(match[1]);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "Choose a valid member.");
+      if (body.role !== "admin" && body.role !== "member") throw new HttpError(400, "Choose administrator or member.");
+      if (body.confirm !== true) throw new HttpError(400, "Confirm the change in administrator access.");
+      const result = transaction(db, () => {
+        const actor = auth(req); admin(actor);
+        const target = db.prepare("SELECT id,name,email,role,active FROM members WHERE id=?").get(id);
+        if (!target) throw new HttpError(404, "Member not found.");
+        if (wildcardType(target.name)) throw new HttpError(400, "Choose a real member, not a placeholder account.");
+        if (target.active !== 1) throw new HttpError(409, "This account is inactive. Role changes apply to active members only.");
+        if (target.role === body.role) return { ok: true, unchanged: true, name: target.name, role: target.role };
+        if (body.role === "member") {
+          if (id === actor.id) throw new HttpError(409, "You cannot remove your own administrator access. Ask another administrator.");
+          const others = db.prepare("SELECT name FROM members WHERE active=1 AND role='admin' AND id<>?").all(id).filter(m => !wildcardType(m.name));
+          if (!others.length) throw new HttpError(409, "You cannot remove the last active administrator.");
+        }
+        db.prepare("UPDATE members SET role=? WHERE id=?").run(body.role, id);
+        // The role is read from the account on every request, so promotion applies at once; a demoted member is signed out.
+        if (body.role === "member") db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        return { ok: true, name: target.name, role: body.role };
+      });
+      return reply(200, result);
+    } },
     { methods: ["GET", "POST"], path: /^\/api\/members\/(\d+)\/deactivate$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);
       const id = Number(match[1]);

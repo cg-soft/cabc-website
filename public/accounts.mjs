@@ -7,7 +7,8 @@ export function createAccounts(host) {
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
       `<main class="profile-page members-page"><div class="profile-heading"><p class="eyebrow">Administrators</p><h1>Accounts</h1></div>
       <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
-      <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section></main>`;
+      <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section>
+      <section class="profile-section"><h2>Administrator access</h2><p class="small-note">Make a member an administrator, or remove that access. You cannot remove your own, and the last administrator always stays.</p>${button("Change administrator access", "change-role", "primary")}</section></main>`;
     void loadViewWildcards();
   }
   function addMember() {
@@ -26,6 +27,28 @@ export function createAccounts(host) {
       }).join("")}</select></label><p class="small-note">Inactive accounts and the last active administrator cannot be selected.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review deactivation</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
     dialog.querySelector('[name="memberId"]').focus();
   }
+  async function chooseRole() {
+    const userId = state.user?.id;
+    const result = await api("/members/manage");
+    if (state.user?.id !== userId) return;
+    const people = result.members.filter(member => member.active && !/^-.*-$/.test(member.name));
+    openDialog("Administrator access", `<p>Select a member to review before making any change.</p>
+      <form id="role-select-form"><label>Member<select name="memberId" aria-label="Member" required><option value="">Choose a member</option>${people.map(member => {
+        const mine = member.id === userId;
+        return `<option value="${member.id}" data-role="${member.role}" ${mine ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${member.role === "admin" ? " (administrator)" : ""}${mine ? " (you)" : ""}</option>`;
+      }).join("")}</select></label><p class="small-note">You cannot change your own access.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review change</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+    dialog.querySelector('[name="memberId"]').focus();
+  }
+  function reviewRole(form, fields) {
+    const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
+    if (!option) throw new Error("Choose a member.");
+    const name = option.textContent.split(" · ")[0];
+    const promote = option.dataset.role !== "admin";
+    openDialog(promote ? "Make administrator" : "Remove administrator access", `<div class="deactivate-summary"><p><strong>${esc(name)}</strong></p></div>
+      <p>${promote ? "This member will be able to manage accounts, games, documents and reports, and to act for other members. The change applies at once." : "This member will lose administrator access and be signed out on every device. Their account, password and games stay as they are."}</p>
+      <form id="role-confirm-form" data-member="${esc(fields.memberId)}" data-role="${promote ? "admin" : "member"}" data-name="${esc(name)}"><p class="form-error" role="alert"></p><button type="submit" class="${promote ? "primary" : "danger-primary"} wide">${promote ? "Make administrator" : "Remove administrator access"}</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+    dialog.querySelector('#role-confirm-form [data-action="close-dialog"]').focus();
+  }
   async function review(id) {
     const userId = state.user?.id;
     const plan = await api(`/members/${id}/deactivate`);
@@ -43,6 +66,12 @@ export function createAccounts(host) {
   // Saves the Add member and Deactivate forms. Errors go back to the page's shared submit handler.
   async function submit(form, fields, submitButton) {
     if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
+    if (form.id === "role-select-form") reviewRole(form, fields);
+    if (form.id === "role-confirm-form") {
+      const result = await api(`/members/${form.dataset.member}/role`, "POST", { role: form.dataset.role, confirm: true });
+      dialog.close();
+      toast(result.unchanged ? `${form.dataset.name} already had that access.` : form.dataset.role === "admin" ? `${form.dataset.name} is now an administrator.` : `${form.dataset.name} is no longer an administrator.`);
+    }
     if (form.id === "deactivate-select-form") await review(Number(fields.memberId));
     if (form.id === "deactivate-confirm-form") {
       dialog.dataset.memberPending = "true";
@@ -67,5 +96,5 @@ export function createAccounts(host) {
     dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = false; });
     if (submitButton.isConnected) submitButton.textContent = "Deactivate member";
   }
-  return { render, addMember, chooseDeactivation, review, submit, settle };
+  return { render, addMember, chooseRole, chooseDeactivation, review, submit, settle };
 }

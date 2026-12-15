@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+9f89dacb19d5";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+4a0a73899db5";
+  const FRONTEND_VERSION = "1.0.1+88cd36c9713e";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+a3067d676f2e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-15", "Accounts lets administrators make a member an administrator or remove that access."],
     ["2026-12-14", "Profile can create a private calendar link that keeps your phone calendar up to date."],
     ["2026-12-14", "Exported events read CABC with partner, CABC standby or CABC directing; Unavailable is skipped."],
     ["2026-12-14", "Exported calendar events now last three hours instead of having no length."],
@@ -636,6 +637,7 @@
       try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
     },
     "add-member": async () => accountsAction(accounts => accounts.addMember()),
+    "change-role": async control => { control.disabled = true; try { await accountsAction(accounts => accounts.chooseRole()); } finally { if (control.isConnected) control.disabled = false; } },
     "deactivate-member": async control => { control.disabled = true; await accountsAction(accounts => accounts.chooseDeactivation()); },
     "acting-reset": async (control, action) => {
       if (state.schedulingPending || dialog.open || document.querySelector("#calendar-content")?.getAttribute?.("aria-busy") === "true") return;
@@ -769,7 +771,7 @@
         location.hash = "#email-opted-out";
         return;
       }
-      if (["member-form", "deactivate-select-form", "deactivate-confirm-form"].includes(form.id)) { await accountsScreen.submit(form, fields, submit); return; }
+      if (["member-form", "role-select-form", "role-confirm-form", "deactivate-select-form", "deactivate-confirm-form"].includes(form.id)) { await accountsScreen.submit(form, fields, submit); return; }
       if (form.id.startsWith("profile-")) { await profileScreen.submit(form, fields, submit); return; }
       if (form.id === "register-form") {
         if (!fields.partner && state.calendar.entries.some(e => e.game_id === Number(form.dataset.game) && e.member_id === schedulingMember().id))
