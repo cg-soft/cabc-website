@@ -17,7 +17,7 @@ export function createReports(host) {
     ? `<div class="report-scroll"><table class="report-table"><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
     : `<p class="small-note">${empty}</p>`;
   function draw(data) {
-    const { pairFrequency: pf, logins, neverLoggedIn: nl, roleChanges = [] } = data;
+    const { pairFrequency: pf, logins, neverLoggedIn: nl, roleChanges = [], actingActivity: acting = [] } = data;
     const pairs = section("pairs", "Pair frequency", `${pf.pairs.length} pair${pf.pairs.length === 1 ? "" : "s"}`,
       `<p class="small-note">Pairs registered together across all ${pf.games} games on record (${pf.past} past, ${pf.games - pf.past} upcoming).</p>` +
       table(["Pair", "Past", "Upcoming", "Last played"], pf.pairs.map(p => [esc(p.label), p.played, p.upcoming, p.last ? esc(day.format(new Date(`${p.last}T12:00:00Z`))) : "–"]), "No pairs registered yet."));
@@ -31,7 +31,17 @@ export function createReports(host) {
     const changes = section("roles", "Recent administrator changes", `${roleChanges.length} change${roleChanges.length === 1 ? "" : "s"}`,
       `<p class="small-note">Promotions and demotions, newest first (Pacific time). Changes made on the server show “command line”.</p>` +
       table(["When", "Change", "Member", "By"], roleChanges.map(r => [esc(stamp.format(new Date(r.at))), r.action === "promoted" ? "Made administrator" : "Removed administrator", esc(r.target), esc(r.actor)]), "No administrator changes recorded yet."));
-    shell(pairs + signIns + never + changes);
+    const WHAT = { "contact-details": "Changed contact details", "email-preferences": "Changed email preference", "password-reset": "Reset password",
+      register: "Registered", cancel: "Cancelled registration", "form-team": "Formed a team", "leave-team": "Left a team" };
+    const actingRows = acting.map(r => {
+      const what = WHAT[r.action] || r.action;
+      const detail = r.kind === "Scheduling" ? `game on ${esc(day.format(new Date(`${r.detail}T12:00:00Z`)))}` : esc(r.detail);
+      return [esc(stamp.format(new Date(r.at))), `${esc(r.actor)} for ${esc(r.target)}`, `${what}${detail ? ` (${detail})` : ""}`];
+    });
+    const actingSection = section("acting", "Acting for activity", `${acting.length} action${acting.length === 1 ? "" : "s"}`,
+      `<p class="small-note">What administrators did while acting for a member: registrations, contact and email changes, and password resets. Newest first, up to 200 (Pacific time).</p>` +
+      table(["When", "Who", "Action"], actingRows, "No acting-for activity recorded yet."));
+    shell(pairs + signIns + never + changes + actingSection);
     app.querySelectorAll("details.report").forEach(el => el.addEventListener("toggle", () => { if (el.open) open.add(el.dataset.report); else open.delete(el.dataset.report); }));
     app.querySelector("[data-report-days]")?.addEventListener("change", async event => { days = Number(event.target.value); await load(); });
   }

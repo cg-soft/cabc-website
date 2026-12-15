@@ -7,7 +7,7 @@ import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
-import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, reportDays } from "./reports.mjs";
+import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
 import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
 import { validateContact, readContact, saveContact, auditProfile, auditRole, rosterRows } from "./profile.mjs";
@@ -345,7 +345,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const days = reportDays(url.searchParams.get("days"));
       if (days === null) throw new HttpError(400, "Choose a number of days between 1 and 99999.");
       const date = today();
-      return reply(200, { today: date, pairFrequency: pairFrequency(db, date), logins: loginReport(db, days), neverLoggedIn: neverLoggedIn(db), roleChanges: roleChanges(db) });
+      return reply(200, { today: date, pairFrequency: pairFrequency(db, date), logins: loginReport(db, days), neverLoggedIn: neverLoggedIn(db), roleChanges: roleChanges(db), actingActivity: actingActivity(db) });
     } },
     { methods: ["GET"], path: "/api/members/manage", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);

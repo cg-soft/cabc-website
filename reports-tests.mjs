@@ -70,6 +70,15 @@ test("administrator reports", async t => {
       assert.deepEqual((await req("/api/reports", admin)).body.roleChanges.map(r => [r.action, r.actor, r.target]), [["demoted", "command line", "QA A"], ["promoted", "QA Admin", "QA A"]]);
     });
 
+    await t.test("acting-for activity merges profile edits and scheduling changes", async () => {
+      assert.deepEqual((await req("/api/reports", admin)).body.actingActivity, []);
+      db.prepare("INSERT INTO profile_audit(created_at,actor_id,actor_name,target_id,target_name,action,detail) VALUES('2026-10-01T10:00:00.000Z',?,?,?,?,'contact-details','phone')").run(adminId, "QA Admin", a, "QA A");
+      db.prepare("INSERT INTO registration_audit(created_at,actor_id,actor_name,target_id,target_name,game_id,game_date,action,before_json,after_json) VALUES('2026-10-02T10:00:00.000Z',?,?,?,?,1,'2026-10-12','register','[]','[]')").run(adminId, "QA Admin", b, "QA B");
+      const rows = (await req("/api/reports", admin)).body.actingActivity;
+      assert.deepEqual(rows.map(r => [r.kind, r.action, r.target, r.detail]), [["Scheduling", "register", "QA B", "2026-10-12"], ["Profile", "contact-details", "QA A", "phone"]]);
+      assert.equal((await req("/api/reports", member)).status, 403);
+    });
+
     await t.test("days are validated and manage.mjs never-logged-in prints the same list", () => {
       assert.equal(reportDays(null), 30); assert.equal(reportDays("45"), 45);
       for (const bad of ["0", "-1", "1.5", "x", "100000"]) assert.equal(reportDays(bad), null);
