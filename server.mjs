@@ -7,10 +7,10 @@ import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
-import { pairFrequency, logins as loginReport, neverLoggedIn, reportDays } from "./reports.mjs";
+import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
 import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
-import { validateContact, readContact, saveContact, auditProfile, rosterRows } from "./profile.mjs";
+import { validateContact, readContact, saveContact, auditProfile, auditRole, rosterRows } from "./profile.mjs";
 import { ROOT, openDatabase, verifySchema, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
 const HELP_ASSETS = new Set(Array.from({ length: 6 }, (_, i) => `/help/step-${i + 1}.png`));
@@ -345,7 +345,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const days = reportDays(url.searchParams.get("days"));
       if (days === null) throw new HttpError(400, "Choose a number of days between 1 and 99999.");
       const date = today();
-      return reply(200, { today: date, pairFrequency: pairFrequency(db, date), logins: loginReport(db, days), neverLoggedIn: neverLoggedIn(db) });
+      return reply(200, { today: date, pairFrequency: pairFrequency(db, date), logins: loginReport(db, days), neverLoggedIn: neverLoggedIn(db), roleChanges: roleChanges(db) });
     } },
     { methods: ["GET"], path: "/api/members/manage", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);
@@ -410,6 +410,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         db.prepare("UPDATE members SET role=? WHERE id=?").run(body.role, id);
         // The role is read from the account on every request, so promotion applies at once; a demoted member is signed out.
         if (body.role === "member") db.prepare("DELETE FROM sessions WHERE member_id=?").run(id);
+        auditRole(db, actor, target, body.role === "admin" ? "promoted" : "demoted");
         return { ok: true, name: target.name, role: body.role };
       });
       return reply(200, result);

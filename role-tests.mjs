@@ -42,6 +42,10 @@ test("administrator role changes", async t => {
       assert.equal((await role(one, m, { role: "admin", confirm: true })).body.unchanged, true);
       assert.equal(db.prepare("SELECT count(*) n FROM sessions WHERE member_id=?").get(two).n, 1);
     });
+    await t.test("changes are recorded in the audit trail", () => {
+      const rows = db.prepare("SELECT value FROM metadata WHERE key LIKE 'role-audit:%' ORDER BY key").all().map(r => JSON.parse(r.value));
+      assert.deepEqual(rows.map(r => [r.action, r.actor, r.target]), [["promoted", "QA One", "QA Two"]]);
+    });
     await t.test("self-demotion is refused", async () => {
       const r = await role(one, a, { role: "member", confirm: true });
       assert.equal(r.status, 409); assert.equal(roleOf(one), "admin");
@@ -49,6 +53,7 @@ test("administrator role changes", async t => {
     await t.test("demotion removes access and signs the member out", async () => {
       assert.equal((await role(two, a, { role: "member", confirm: true })).status, 200);
       assert.equal(roleOf(two), "member");
+      assert.deepEqual(db.prepare("SELECT value FROM metadata WHERE key LIKE 'role-audit:%'").all().map(r => JSON.parse(r.value).action).sort(), ["demoted", "promoted"]);
       assert.equal(db.prepare("SELECT count(*) n FROM sessions WHERE member_id=?").get(two).n, 0);
     });
     await t.test("last administrator, placeholders and inactive accounts are protected", async () => {
@@ -60,6 +65,7 @@ test("administrator role changes", async t => {
       assert.equal((await role(1, a, { role: "admin", confirm: true })).status, 400);
       assert.equal((await role(9999, a, { role: "admin", confirm: true })).status, 404);
       assert.equal(roleOf(one), "admin");
+      assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key LIKE 'role-audit:%'").get().n, 3);
     });
   } finally {
     await new Promise(r => server ? server.close(r) : r()); db?.close(); rmSync(directory, { recursive: true, force: true });

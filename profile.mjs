@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { HttpError, wildcardType } from "./db.mjs";
 
 // Optional contact details on members (columns defined in schema.sql).
@@ -52,6 +53,14 @@ export function saveContact(db, id, contact) {
 export function auditProfile(db, actor, target, action, detail = "") {
   db.prepare("INSERT INTO profile_audit(created_at,actor_id,actor_name,target_id,target_name,action,detail) VALUES(?,?,?,?,?,?,?)")
     .run(new Date().toISOString(), actor.id, actor.name, target.id, target.name, action, detail);
+}
+// Administrator access changes are recorded in the metadata table, which needs no schema change:
+// key "role-audit:<time>:<target id>:<random>", value JSON naming who changed whom and how.
+// actor may be null for changes made from the command line.
+export function auditRole(db, actor, target, action) {
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO metadata VALUES(?,?)").run(`role-audit:${now}:${target.id}:${randomBytes(4).toString("hex")}`,
+    JSON.stringify({ at: now, action, actorId: actor?.id ?? null, actor: actor?.name ?? "command line", targetId: target.id, target: target.name }));
 }
 export function rosterRows(db, includeInactive = false) {
   return db.prepare(`SELECT id,name,email,role,active,address,phone_home,phone_work,phone_cell FROM members

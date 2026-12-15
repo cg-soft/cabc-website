@@ -28,6 +28,12 @@ export function describeNeverLoggedIn({ members, recordedSince }) {
   for (const member of members) lines.push(`${member.name} <${member.email}>`);
   return lines.join("\n");
 }
+// Administrator promotions and demotions, newest first (recorded by auditRole in profile.mjs).
+export function roleChanges(db, limit = 100) {
+  return db.prepare("SELECT value FROM metadata WHERE key LIKE 'role-audit:%' ORDER BY key DESC LIMIT ?").all(limit)
+    .map(row => { try { return JSON.parse(row.value); } catch { return null; } }).filter(Boolean)
+    .map(v => ({ at: v.at, action: v.action, actor: v.actor, target: v.target }));
+}
 export const reportDays = value => {
   const days = value === null || value === undefined || value === "" ? 30 : Number(value);
   return Number.isInteger(days) && days >= 1 && days <= 99999 ? days : null;

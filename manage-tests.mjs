@@ -327,7 +327,12 @@ test("operator promotion command", async t => {
       const expected = structuredClone(before);
       expected.members.find(row => row.id === member).role = "admin";
       // SQLite rows have null prototypes; compare serialized values across the clone.
-      assert.equal(JSON.stringify(snapshot()), JSON.stringify(expected));
+      // The only other change is one audit record, which names the command line as the actor.
+      const actual = snapshot();
+      const audit = actual.metadata.filter(row => row.key.startsWith("role-audit:"));
+      assert.deepEqual(audit.map(row => { const v = JSON.parse(row.value); return [v.action, v.actor, v.target]; }), [["promoted", "command line", "Member"]]);
+      actual.metadata = actual.metadata.filter(row => !row.key.startsWith("role-audit:"));
+      assert.equal(JSON.stringify(actual), JSON.stringify(expected));
       assert.ok(passwordMatches(password, db.prepare("SELECT password FROM members WHERE id=?").get(member).password));
     });
     await t.test("already-admin promotion is an unchanged success", async () => {

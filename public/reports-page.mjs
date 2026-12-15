@@ -17,7 +17,7 @@ export function createReports(host) {
     ? `<div class="report-scroll"><table class="report-table"><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
     : `<p class="small-note">${empty}</p>`;
   function draw(data) {
-    const { pairFrequency: pf, logins, neverLoggedIn: nl } = data;
+    const { pairFrequency: pf, logins, neverLoggedIn: nl, roleChanges = [] } = data;
     const pairs = section("pairs", "Pair frequency", `${pf.pairs.length} pair${pf.pairs.length === 1 ? "" : "s"}`,
       `<p class="small-note">Pairs registered together across all ${pf.games} games on record (${pf.past} past, ${pf.games - pf.past} upcoming).</p>` +
       table(["Pair", "Past", "Upcoming", "Last played"], pf.pairs.map(p => [esc(p.label), p.played, p.upcoming, p.last ? esc(day.format(new Date(`${p.last}T12:00:00Z`))) : "–"]), "No pairs registered yet."));
@@ -28,7 +28,10 @@ export function createReports(host) {
     const never = section("never", "Never signed in", `${nl.members.length} member${nl.members.length === 1 ? "" : "s"}`,
       `<p class="small-note">Active members with no recorded sign-in${nl.recordedSince ? ` (sign-ins are recorded since ${esc(day.format(new Date(nl.recordedSince)))})` : ""}.</p>` +
       table(["Member", "Email"], nl.members.map(m => [esc(m.name), esc(m.email)]), "Every active member has signed in."));
-    shell(pairs + signIns + never);
+    const changes = section("roles", "Recent administrator changes", `${roleChanges.length} change${roleChanges.length === 1 ? "" : "s"}`,
+      `<p class="small-note">Promotions and demotions, newest first (Pacific time). Changes made on the server show “command line”.</p>` +
+      table(["When", "Change", "Member", "By"], roleChanges.map(r => [esc(stamp.format(new Date(r.at))), r.action === "promoted" ? "Made administrator" : "Removed administrator", esc(r.target), esc(r.actor)]), "No administrator changes recorded yet."));
+    shell(pairs + signIns + never + changes);
     app.querySelectorAll("details.report").forEach(el => el.addEventListener("toggle", () => { if (el.open) open.add(el.dataset.report); else open.delete(el.dataset.report); }));
     app.querySelector("[data-report-days]")?.addEventListener("change", async event => { days = Number(event.target.value); await load(); });
   }

@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+88cd36c9713e";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+a3067d676f2e";
+  const FRONTEND_VERSION = "1.0.1+6bbb5ed40911";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+db744bfc8ba3";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-15", "Reports lists recent administrator changes, with who made each one."],
     ["2026-12-15", "Accounts lets administrators make a member an administrator or remove that access."],
     ["2026-12-14", "Profile can create a private calendar link that keeps your phone calendar up to date."],
     ["2026-12-14", "Exported events read CABC with partner, CABC standby or CABC directing; Unavailable is skipped."],

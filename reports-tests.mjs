@@ -63,6 +63,13 @@ test("administrator reports", async t => {
       assert.equal((await req("/api/reports?days=99999", admin)).body.logins.rows.length, 2);
     });
 
+    await t.test("recent administrator changes are listed newest first", async () => {
+      assert.deepEqual((await req("/api/reports", admin)).body.roleChanges, []);
+      const put = (at, action, actor, target) => db.prepare("INSERT INTO metadata VALUES(?,?)").run(`role-audit:${at}:1:aa`, JSON.stringify({ at, action, actor, target }));
+      put("2026-10-01T10:00:00.000Z", "promoted", "QA Admin", "QA A"); put("2026-10-02T10:00:00.000Z", "demoted", "command line", "QA A");
+      assert.deepEqual((await req("/api/reports", admin)).body.roleChanges.map(r => [r.action, r.actor, r.target]), [["demoted", "command line", "QA A"], ["promoted", "QA Admin", "QA A"]]);
+    });
+
     await t.test("days are validated and manage.mjs never-logged-in prints the same list", () => {
       assert.equal(reportDays(null), 30); assert.equal(reportDays("45"), 45);
       for (const bad of ["0", "-1", "1.5", "x", "100000"]) assert.equal(reportDays(bad), null);

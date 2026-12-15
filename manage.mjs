@@ -6,6 +6,7 @@ import { openDatabase, addMember, transaction, passwordHash, clubToday, wildcard
 import { upcomingPairs, describePairs, describePlayed } from "./pair-report.mjs";
 import { neverLoggedIn, describeNeverLoggedIn } from "./reports.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
+import { auditRole } from "./profile.mjs";
 
 process.umask(0o077);
 const command = process.argv[2];
@@ -102,6 +103,7 @@ try {
             if (current.active === 1 && remainingAdmins.length === 0)
               throw new Error("You cannot remove the last active administrator. No accounts were changed.");
             db.prepare("UPDATE members SET role='member' WHERE id=?").run(current.id);
+            auditRole(db, null, current, "demoted");
             db.prepare("DELETE FROM sessions WHERE member_id=?").run(current.id);
             return `Administrator access removed from ${current.name} (${current.email}). Account, password and scheduled games unchanged. Signed out on all devices.`;
           });
@@ -114,6 +116,7 @@ try {
           if (member.active === 0) throw new Error("Account is inactive. Promotion will not reactivate it.");
           if (member.role === "admin") return `${member.name} (${member.email}) is already an administrator. No changes made.`;
           db.prepare("UPDATE members SET role='admin' WHERE id=?").run(member.id);
+          auditRole(db, null, member, "promoted");
           return `Administrator access granted to ${member.name} (${member.email}). Ask them to log out and log back in.`;
         });
         console.log(message);
