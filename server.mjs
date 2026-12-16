@@ -475,6 +475,26 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       });
       return reply(200, { active: true, path: `/api/calendar/feed/${secret}.ics` });
     } },
+    // About page text: public to read, administrators edit it. Stored in the metadata table (no schema change);
+    // each save or reset is recorded as "about-audit:<time>:<random>".
+    { methods: ["GET"], path: "/api/about", public: true, run: async ({ reply }) => {
+      return reply(200, { text: db.prepare("SELECT value FROM metadata WHERE key='about:text'").get()?.value ?? null });
+    } },
+    { methods: ["POST"], path: "/api/about", run: async ({ req, body, user, reply }) => {
+      admin(user);
+      const reset = body.reset === true;
+      if (!reset && (typeof body.text !== "string" || !body.text.trim() || body.text.length > 6000))
+        throw new HttpError(400, "Enter the About text, up to 6000 characters.");
+      transaction(db, () => {
+        const actor = auth(req); admin(actor);
+        if (reset) db.prepare("DELETE FROM metadata WHERE key='about:text'").run();
+        else db.prepare("INSERT INTO metadata VALUES('about:text',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(body.text.replace(/\r\n?/g, "\n"));
+        const at = new Date().toISOString();
+        db.prepare("INSERT INTO metadata VALUES(?,?)").run(`about-audit:${at}:${randomBytes(4).toString("hex")}`,
+          JSON.stringify({ at, action: reset ? "reset" : "edited", actorId: actor.id, actor: actor.name }));
+      });
+      return reply(200, { ok: true, text: reset ? null : body.text.replace(/\r\n?/g, "\n") });
+    } },
     { methods: ["POST"], path: "/api/password", run: async ({ req, res, url, route, body, user, reply, match }) => {
       const { currentPassword, newPassword, confirmPassword } = body;
       if (typeof currentPassword !== "string" || currentPassword.length < 1 || currentPassword.length > 128)
@@ -764,7 +784,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const route = url.pathname;
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
-        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
+        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
           "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",

@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { openDatabase } from "./db.mjs";
 import { createApp } from "./server.mjs";
 import { VERSION, SOURCE_FINGERPRINT } from "./release.mjs";
+import { renderMarkdown } from "./public/markdown.mjs";
 import { releaseFingerprint, stampRelease } from "./release-version.mjs";
 
 const frontend = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
@@ -46,10 +47,13 @@ test("About preserves the supplied club description and contact details", () => 
   assert.match(html, /<main class="simple-page about-page"><h1>About the club<\/h1>/);
   assert.doesNotMatch(html, /<p class="eyebrow">Chinese American Bridge Club<\/p>/);
   const description = "The Chinese American Bridge Club is an invitational club offering sanctioned ACBL games every Monday at 11:30 AM. It is the oldest club in San Francisco, founded more than 65 years ago. Its uniqueness lies in the fact that it was founded as a social club to promote friendships throughout the community. Visitors are welcome but must be a guest of a member. If you are interested in playing or need more information, please email the club.";
-  assert.ok(html.includes(`<p>${description}</p>`));
+  // The text is Markdown (editable by administrators); the built-in version must render all of the supplied details.
+  const rendered = renderMarkdown(/const DEFAULT_ABOUT = `([\s\S]*?)`;/.exec(frontend)[1]);
+  assert.ok(rendered.includes(`<p>${description}</p>`));
+  assert.match(html, /data-about-text/);
   for (const text of ["855 Brotherhood Way", "San Francisco, CA 94132", "c/o Masonic Brotherhood Center", "Sue Papilion", "Art Quey"])
-    assert.ok(html.includes(text), text);
-  assert.ok(html.includes('href="mailto:Suepapilion@icloud.com">Suepapilion@icloud.com</a>'));
+    assert.ok(rendered.includes(text), text);
+  assert.ok(rendered.includes('href="mailto:Suepapilion@icloud.com">Suepapilion@icloud.com</a>'));
   assert.doesNotMatch(html, /More about the club will be added|We’re making a new home/);
 });
 

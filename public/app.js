@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+d6834f0397fd";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+7c6af0d6c2a0";
+  const FRONTEND_VERSION = "1.0.1+c4c2da54b447";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+3ad94a1f2204";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-15", "Administrators can edit the About text, using simple Markdown formatting."],
     ["2026-12-15", "Reports shows what administrators did while acting for members."],
     ["2026-12-15", "Reports lists recent administrator changes, with who made each one."],
     ["2026-12-15", "Accounts lets administrators make a member an administrator or remove that access."],
@@ -288,11 +289,8 @@
     document.title = "About | Chinese American Bridge Club";
     app.innerHTML = header(state.user ? viewControl() + button("Log out", "logout", "quiet") : button("Home", "home", "quiet") + button("Login", "login", "primary")) +
       `<main class="simple-page about-page"><h1>About the club</h1>
-      <p>The Chinese American Bridge Club is an invitational club offering sanctioned ACBL games every Monday at 11:30 AM. It is the oldest club in San Francisco, founded more than 65 years ago. Its uniqueness lies in the fact that it was founded as a social club to promote friendships throughout the community. Visitors are welcome but must be a guest of a member. If you are interested in playing or need more information, please email the club.</p>
-      <section class="about-contact" aria-labelledby="about-contact-heading"><h2 id="about-contact-heading">Visit &amp; contact</h2>
-      <address>Chinese American Bridge Club<br>c/o Masonic Brotherhood Center<br>855 Brotherhood Way<br>San Francisco, CA 94132</address>
-      <dl><div><dt>Contact</dt><dd>Sue Papilion<br><a href="mailto:Suepapilion@icloud.com">Suepapilion@icloud.com</a></dd></div>
-      <div><dt>Director</dt><dd>Art Quey</dd></div></dl></section>
+      <div class="about-text" data-about-text aria-live="polite" ${state.aboutText === undefined ? "hidden" : ""}></div>
+      ${state.user?.role === "admin" ? `<p class="about-edit">${button("Edit About text", "edit-about", "quiet")}</p>` : ""}
       <details class="version-panel" aria-labelledby="version-heading"><summary id="version-heading">Website version</summary><div class="version-content">
       <dl><div><dt>Frontend</dt><dd>${esc(FRONTEND_VERSION)}</dd></div>
       <div><dt>Backend</dt><dd data-backend-version>Checking…</dd></div>
@@ -305,7 +303,44 @@
       </div></details>
       <div class="small-note">The homepage currently uses illustrative photographs, not photographs of the club’s venue.</div></main>`;
     void loadBackendVersion(app.querySelector(".version-panel"));
+    void showAboutText();
     if (state.user) void loadViewWildcards();
+  }
+  // The text of the About page is Markdown that administrators can edit; until one is saved, this built-in text is shown.
+  const DEFAULT_ABOUT = `The Chinese American Bridge Club is an invitational club offering sanctioned ACBL games every Monday at 11:30 AM. It is the oldest club in San Francisco, founded more than 65 years ago. Its uniqueness lies in the fact that it was founded as a social club to promote friendships throughout the community. Visitors are welcome but must be a guest of a member. If you are interested in playing or need more information, please email the club.
+
+## Visit & contact
+
+**Chinese American Bridge Club**
+c/o Masonic Brotherhood Center
+855 Brotherhood Way
+San Francisco, CA 94132
+
+**Contact:** Sue Papilion
+[Suepapilion@icloud.com](mailto:Suepapilion@icloud.com)
+
+**Director:** Art Quey`;
+  let markdownModule = null;
+  async function showAboutText() {
+    const target = app.querySelector("[data-about-text]");
+    if (!target) return;
+    try { markdownModule ||= await importModule("markdown.mjs"); } catch { markdownModule = null; }
+    if (state.aboutText === undefined) {
+      try { state.aboutText = (await api("/about")).text; } catch { state.aboutText = null; }
+    }
+    if (!target.isConnected) return;
+    const text = state.aboutText ?? DEFAULT_ABOUT;
+    // Without the renderer (a failed download) the text is still shown, as plain text.
+    if (markdownModule) target.innerHTML = markdownModule.renderMarkdown(text); else target.textContent = text;
+    target.hidden = false;
+  }
+  async function editAbout() {
+    try { markdownModule ||= await importModule("markdown.mjs"); } catch { toast("The editor could not be loaded. Reload the page and try again."); return; }
+    try { state.aboutText = (await api("/about")).text; } catch { /* edit the text already loaded */ }
+    openDialog("Edit About text", `<form id="about-form"><label>Text (Markdown)<textarea name="text" rows="14" maxlength="6000" required spellcheck="true">${esc(state.aboutText ?? DEFAULT_ABOUT)}</textarea></label>
+      <p class="small-note">Blank line for a new paragraph, <code>## Heading</code>, <code>- list item</code>, <code>**bold**</code>, <code>*italic*</code>, <code>[text](https://address)</code>. Line breaks within a paragraph are kept.</p>
+      <div class="about-preview about-text" data-about-preview hidden></div><p class="form-error" role="alert"></p>
+      <button type="submit" class="primary wide">Save</button>${button("Preview", "about-preview", "quiet wide")}${button("Reset to original text", "about-reset", "quiet wide")}${button("Cancel", "close-dialog", "quiet wide")}</form>`);
   }
   async function loadBackendVersion(panel) {
     const controller = new AbortController();
@@ -638,6 +673,18 @@
       control.disabled = true;
       try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
     },
+    "edit-about": async () => editAbout(),
+    "about-preview": async () => {
+      const box = dialog.querySelector("[data-about-preview]");
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.innerHTML = markdownModule.renderMarkdown(dialog.querySelector('[name="text"]').value);
+    },
+    "about-reset": async control => {
+      if (!confirm("Replace the About text with the original built-in text? Your edited text will be lost.")) return;
+      control.disabled = true;
+      try { await api("/about", "POST", { reset: true }); state.aboutText = null; dialog.close(); await showAboutText(); toast("About text reset to the original."); }
+      catch (error) { control.disabled = false; toast(error.message || "The About text could not be reset."); }
+    },
     "add-member": async () => accountsAction(accounts => accounts.addMember()),
     "change-role": async control => { control.disabled = true; try { await accountsAction(accounts => accounts.chooseRole()); } finally { if (control.isConnected) control.disabled = false; } },
     "deactivate-member": async control => { control.disabled = true; await accountsAction(accounts => accounts.chooseDeactivation()); },
@@ -766,6 +813,11 @@
       }
       if (form.id === "document-form" || form.id === "delete-document-form") {
         await documentsScreen.submit(form, fields, submit);
+        return;
+      }
+      if (form.id === "about-form") {
+        const result = await api("/about", "POST", { text: fields.text });
+        state.aboutText = result.text; dialog.close(); await showAboutText(); toast("About text saved.");
         return;
       }
       if (form.id === "email-opt-out-form") {
