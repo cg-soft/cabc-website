@@ -183,4 +183,21 @@ CREATE TABLE IF NOT EXISTS profile_audit (
   detail TEXT NOT NULL DEFAULT ''
 );
 
+-- Homepage slideshow, managed by administrators. Images are stored here (not in the public folder) so deployments never overwrite them.
+-- Existing databases get this table from `node manage.mjs install-slides`, which also copies in the original two slides.
+CREATE TABLE IF NOT EXISTS slides (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  position INTEGER NOT NULL,
+  caption TEXT NOT NULL DEFAULT '' CHECK(length(caption)<=120),
+  alt TEXT NOT NULL CHECK(length(alt) BETWEEN 1 AND 400),
+  contain INTEGER NOT NULL DEFAULT 0 CHECK(contain IN (0,1)),
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  image BLOB NOT NULL CHECK(typeof(image)='blob'),
+  image_type TEXT NOT NULL CHECK(image_type IN ('image/webp','image/jpeg','image/png')),
+  portrait BLOB CHECK(portrait IS NULL OR typeof(portrait)='blob'),
+  portrait_type TEXT CHECK(portrait_type IS NULL OR portrait_type IN ('image/webp','image/jpeg','image/png')),
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
 PRAGMA user_version = 1;

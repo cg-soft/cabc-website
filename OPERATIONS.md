@@ -7,7 +7,7 @@ Production layout (Dathorn): application code in `~/src/cabc-minimal`, public fi
 | What | Where / value |
 |---|---|
 | Application directory | `/home/cabc/src/cabc-minimal` (all `.mjs`, `.cjs`, `.sql`, `package.json`) |
-| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `print.mjs`, `roster.mjs`, `documents.mjs`, `panels.mjs`, `profile-page.mjs`, `accounts.mjs`, `reports-page.mjs`, `markdown.mjs`, `calendar.mjs`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`) |
+| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `print.mjs`, `roster.mjs`, `documents.mjs`, `panels.mjs`, `profile-page.mjs`, `accounts.mjs`, `reports-page.mjs`, `markdown.mjs`, `slides-page.mjs`, `calendar.mjs`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`) |
 | Node | 22.13 or newer. Dathorn: `/opt/alt/alt-nodejs24/root/usr/bin/node`; use the absolute path in terminals and cron |
 | Startup file | `app.cjs`, as the managed Node application's entry point |
 | `PUBLIC_DIR` | Absolute path of the public directory, set on the managed application |
@@ -136,3 +136,7 @@ Website-only releases change only the frontend stamp and need no restart; any ba
 - "Incompatible database schema" or "schema is incomplete" at startup: the database was not created from this release's `schema.sql`. Check `DB_PATH` points at the live file, or restore a backup; startup never alters a database.
 - Commands report "Database not initialized": `DB_PATH` is relative, mistyped or points at a different file. Use the absolute live path and the absolute Node path.
 - A feature seems missing after an upload: check the About version panel for a frontend/backend mismatch, then restart.
+
+## Homepage slideshow (one-time step)
+
+The slideshow pictures are stored in the database (table `slides`). When upgrading from a release without it, upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs install-slides /home/cabc/public_html/slides`. It adds the table and copies the original slides; running it again changes nothing. The new code refuses to start until the table exists.

@@ -2,19 +2,21 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import { openDatabase, addMember, transaction, passwordHash, clubToday, wildcardType } from "./db.mjs";
 import { upcomingPairs, describePairs, describePlayed } from "./pair-report.mjs";
 import { neverLoggedIn, describeNeverLoggedIn } from "./reports.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
 import { auditRole } from "./profile.mjs";
+import { seedSlides } from "./slides.mjs";
 
 process.umask(0o077);
 const command = process.argv[2];
 const dryRun = command === "merge-member" && process.argv[3] === "--dry-run";
-if (!["init", "preview", "reset-password", "promote", "demote", "merge-member", "login-history", "never-logged-in", "pair-report"].includes(command) ||
+if (!["init", "preview", "reset-password", "promote", "demote", "merge-member", "login-history", "never-logged-in", "pair-report", "install-slides"].includes(command) ||
     (command === "merge-member" && process.argv.length !== (dryRun ? 4 : 3)) ||
     (command === "login-history" && (process.argv.length > 4 || (process.argv[3] !== undefined && !/^[1-9]\d{0,4}$/.test(process.argv[3]))))) {
-  console.error("Usage: node manage.mjs init | preview | reset-password | promote | demote | merge-member [--dry-run] | login-history [days] | never-logged-in | pair-report [--played]");
+  console.error("Usage: node manage.mjs init | preview | reset-password | promote | demote | merge-member [--dry-run] | login-history [days] | never-logged-in | install-slides [public-directory] | pair-report [--played]");
   process.exit(1);
 }
 let db;
@@ -24,11 +26,17 @@ try {
     if (!process.env.DB_PATH || !path.isAbsolute(process.env.DB_PATH))
       throw new Error("Set DB_PATH to the absolute path of the existing database or a test copy.");
   }
-  db = openDatabase(undefined, ["init", "preview"].includes(command));
+  db = openDatabase(undefined, ["init", "preview", "install-slides"].includes(command));
+  if ((command === "init" || command === "preview") && existsSync(path.resolve("public/slides/cabc-65.webp"))) seedSlides(db, path.resolve("public/slides"));
   if (command === "pair-report") {
     if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== "--played")) throw new Error("Usage: node manage.mjs pair-report [--played]");
     const today = process.env.PREVIEW_TODAY && db.prepare("SELECT 1 FROM metadata WHERE key='preview'").get() ? process.env.PREVIEW_TODAY : clubToday();
     console.log(process.argv[3] ? describePlayed(upcomingPairs(db, today, true), today) : describePairs(upcomingPairs(db, today)));
+  } else if (command === "install-slides") {
+    // Adds the slideshow table to an existing database (nothing else changes) and copies in the original slides once.
+    const directory = path.resolve(process.argv[3] || "public/slides");
+    const copied = seedSlides(db, directory);
+    console.log(copied ? `Slideshow installed: ${copied} original slides copied from ${directory}.` : "Slideshow table is in place and already has slides. Nothing was copied.");
   } else if (command === "never-logged-in") {
     console.log(describeNeverLoggedIn(neverLoggedIn(db)));
   } else if (command === "login-history") {

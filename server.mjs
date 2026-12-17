@@ -6,6 +6,7 @@ import path from "node:path";
 import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
+import { createSlideHandler } from "./slides.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
@@ -107,6 +108,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
   }
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
+  const handleSlides = createSlideHandler({ db, authenticate: auth });
   function gameName(value = "") {
     if (typeof value !== "string" || value.trim().length > 80)
       throw new HttpError(400, "Game name must be text of at most 80 characters.");
@@ -778,13 +780,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; object-src blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob:; connect-src 'self'; object-src blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'");
     try {
       const url = new URL(req.url, "http://localhost");
       const route = url.pathname;
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
-        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
+        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
           "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",
@@ -802,6 +804,11 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const textual = mime.startsWith("text/") || mime === "application/manifest+json";
         res.writeHead(200, { "Content-Type": textual ? `${mime}; charset=utf-8` : mime, "Cache-Control": "no-cache" });
         res.end(req.method === "HEAD" ? undefined : content);
+        return;
+      }
+      // Slides are public to read; their handler checks administrator access for everything else.
+      if (route === "/api/slides" || route === "/api/slides/order" || /^\/api\/slides\/\d+(\/(image|portrait))?$/.test(route)) {
+        await handleSlides(req, res, url, reply);
         return;
       }
       if (route === "/api/documents" || /^\/api\/documents\/\d+(\/file)?$/.test(route)) {

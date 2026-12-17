@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+c4c2da54b447";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+3ad94a1f2204";
+  const FRONTEND_VERSION = "1.0.1+bc9f40296460";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+85576ab6dfd6";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-16", "Administrators can manage the homepage slideshow: add pictures, phone versions, order and captions."],
     ["2026-12-15", "Administrators can edit the About text, using simple Markdown formatting."],
     ["2026-12-15", "Reports shows what administrators did while acting for members."],
     ["2026-12-15", "Reports lists recent administrator changes, with who made each one."],
@@ -105,7 +106,7 @@
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("reports", "Reports")] : []), option("about", "About")].join("");
+      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -221,34 +222,47 @@
     else if (screen === "profile" && state.user) void renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderAccounts(); }
+    else if (screen === "slideshow" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderSlideshow(); }
     else if (screen === "reports" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderReports(); }
     else renderLogin();
     window.scrollTo(0, 0);
   }
+  // Slides come from the database (administrators manage them under Slideshow). These two are shown only if the list cannot be loaded or is empty.
+  const BUILT_IN_SLIDES = [
+    { src: "./slides/cabc-65.webp", alt: "Six club anniversary photos on green felt, centered on the group holding the CABC 65 sign.", note: "CABC 65th anniversary", collage: true },
+    { src: "./slides/cabc-collage-2.webp", alt: "Club photos on green felt, centered on a group of members laughing together, with a bridge game, two members and the Harriet Kwong Memorial Trophy around it.", note: "Club members and trophy", collage: true, portrait: "./slides/cabc-collage-2-portrait.webp" }
+  ];
+  const slideAddress = (row, part) => `${window.CABC_API || ""}/api/slides/${row.id}/${part}?v=${row.revision}`;
+  const homeSlides = rows => rows?.length ? rows.map(row => ({ src: slideAddress(row, "image"), alt: row.alt, note: row.caption, collage: row.contain,
+    portrait: row.hasPortrait ? slideAddress(row, "portrait") : null })) : BUILT_IN_SLIDES;
   function renderHome() {
     document.title = "Chinese American Bridge Club";
-    const slides = [
-      { file: "cabc-65.webp", alt: "Six club anniversary photos on green felt, centered on the group holding the CABC 65 sign.", note: "CABC 65th anniversary", collage: true },
-      { file: "cabc-collage-2.webp", alt: "Club photos on green felt, centered on a group of members laughing together, with a bridge game, two members and the Harriet Kwong Memorial Trophy around it.", note: "Club members and trophy", collage: true, portrait: "cabc-collage-2-portrait.webp" }
-    ];
-    const counter = () => `${String(slide + 1).padStart(2, "0")} <span>/ ${String(slides.length).padStart(2, "0")}</span>`;
+    let slides = state.slides ? homeSlides(state.slides) : null;
+    slide = 0;
     app.innerHTML = `
       <main class="home-scene">
-        <figure class="slideshow" tabindex="0" aria-label="Bridge club slideshow. Press Space to pause or resume.">
-          ${slides.map(({ file, alt, collage, portrait }, i) => {
-            const img = `<img class="slide${collage ? " slide-collage" : ""}${portrait ? " slide-has-portrait" : ""}${i === slide ? " active" : ""}" src="./slides/${file}" alt="${alt}" aria-hidden="${i !== slide}"${i !== slide ? ' fetchpriority="low" decoding="async"' : ""}>`;
-            return portrait ? `<picture><source media="(max-aspect-ratio: 3/5)" srcset="./slides/${portrait}">${img}</picture>` : img;
-          }).join("")}
-          <figcaption><span class="slide-counter">${counter()}</span><span class="slide-note"><span class="slide-credit">${slides[slide].note}</span><span class="pause-hint"> · Space to pause</span></span></figcaption>
-        </figure>
+        <figure class="slideshow" tabindex="0" aria-label="Bridge club slideshow. Press Space to pause or resume."></figure>
         ${header(button("About", "about", "photo-outline") + button("Help", "help", "photo-outline") + button("Login", "login", "photo-solid"), true, "home-with-help")}
       </main>`;
     const figure = app.querySelector("figure");
+    const counter = () => `${String(slide + 1).padStart(2, "0")} <span>/ ${String(slides.length).padStart(2, "0")}</span>`;
+    const paint = () => {
+      figure.innerHTML = slides.map(({ src, alt, collage, portrait }, i) => {
+        const img = `<img class="slide${collage ? " slide-collage" : ""}${portrait ? " slide-has-portrait" : ""}${i === slide ? " active" : ""}" src="${esc(src)}" alt="${esc(alt)}" aria-hidden="${i !== slide}"${i !== slide ? ' fetchpriority="low" decoding="async"' : ""}>`;
+        return portrait ? `<picture><source media="(max-aspect-ratio: 3/5)" srcset="${esc(portrait)}">${img}</picture>` : img;
+      }).join("") + `<figcaption><span class="slide-counter">${counter()}</span><span class="slide-note"><span class="slide-credit">${esc(slides[slide].note)}</span><span class="pause-hint"> · Space to pause</span></span></figcaption>`;
+    };
+    if (slides) paint();
+    else void (async () => {
+      try { state.slides = (await api("/slides")).slides; } catch { state.slides = []; }
+      if (!figure.isConnected || location.hash.slice(1) && location.hash.slice(1) !== "home") return;
+      slides = homeSlides(state.slides); paint();
+    })();
     paused = false;
     figure.addEventListener("focus", () => { paused = true; });
     figure.addEventListener("keydown", (event) => { if (event.code === "Space") { event.preventDefault(); paused = !paused; toast(paused ? "Slideshow paused." : "Slideshow resumed."); } });
     slideTimer = setInterval(() => {
-      if (paused || document.hidden || figure.matches(":hover") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!slides || slides.length < 2 || paused || document.hidden || figure.matches(":hover") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       slide = (slide + 1) % slides.length;
       figure.querySelectorAll(".slide").forEach((img, i) => {
         img.classList.toggle("active", i === slide);
@@ -674,6 +688,8 @@ San Francisco, CA 94132
       try { await manageGame(action); } finally { if (control.isConnected) control.disabled = false; }
     },
     "edit-about": async () => editAbout(),
+    ...Object.fromEntries(["slide-add", "slide-edit", "slide-up", "slide-down", "slide-toggle", "slide-delete"].map(name =>
+      [name, async control => { control.disabled = true; try { await slidesScreen?.action(name, control); } finally { if (control.isConnected) control.disabled = false; } }])),
     "about-preview": async () => {
       const box = dialog.querySelector("[data-about-preview]");
       box.hidden = !box.hidden;
@@ -815,6 +831,7 @@ San Francisco, CA 94132
         await documentsScreen.submit(form, fields, submit);
         return;
       }
+      if (form.id === "slide-form") { await slidesScreen.submit(form, fields, submit); return; }
       if (form.id === "about-form") {
         const result = await api("/about", "POST", { text: fields.text });
         state.aboutText = result.text; dialog.close(); await showAboutText(); toast("About text saved.");
@@ -910,6 +927,7 @@ San Francisco, CA 94132
         if (submit.isConnected) submit.textContent = "Deactivate member";
       }
       accountsScreen?.settle(form, submit);
+      slidesScreen?.settle(form, submit);
       if (form.id === "profile-password-form" && submit.isConnected) submit.textContent = form.dataset.delegated === "true" ? "Change member’s password" : "Update password";
       if (submit.isConnected) submit.disabled = false;
     }
@@ -961,6 +979,20 @@ San Francisco, CA 94132
   // The Add member and Deactivate buttons on the Accounts page.
   async function accountsAction(run) {
     try { run(await loadAccounts()); } catch { toast("Accounts could not be loaded. Reload the page and try again."); }
+  }
+  // The Slideshow page (administrators) lives in slides-page.mjs and is loaded the first time it is opened.
+  let slidesScreen = null;
+  async function renderSlideshow() {
+    const identity = sessionIdentity();
+    try {
+      slidesScreen ||= (await importModule("slides-page.mjs"))
+        .createSlides({ state, app, api, esc, button, header, viewControl, loadViewWildcards, dialog, openDialog, toast });
+    } catch {
+      if (sessionIdentity() === identity && location.hash === "#slideshow")
+        app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">The slideshow page could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === "#slideshow") slidesScreen.render();
   }
   // The Reports page (administrators) lives in reports-page.mjs and is loaded the first time it is opened.
   let reportsScreen = null;
