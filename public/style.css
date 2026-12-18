@@ -606,3 +606,15 @@ a.button.primary{background:var(--green);color:#fff;border-color:var(--green)}
 .slide-buttons button.small{padding:.35rem .7rem;font-size:var(--text-sm);min-height:2.25rem}
 @media (max-width:520px){.slide-card{grid-template-columns:1fr}.slide-thumbs img.slide-thumb-phone{flex-basis:3.5rem;width:3.5rem}}
 dialog textarea[name="alt"]{width:100%;font:inherit}
+
+.batch-dates{display:flex;flex-wrap:wrap;gap:var(--space-2);list-style:none;margin:0 0 var(--space-4);padding:0}
+.batch-dates li{border:1px solid var(--line);border-radius:999px;padding:.15rem .7rem;font-size:var(--text-sm);background:var(--tint)}
+.batch-skipped{margin:0 0 var(--space-4);padding-left:var(--space-5)}
+.batch-skipped li{margin-bottom:var(--space-2)}
+.batch-bar{display:none}
+.wildcard-schedule tbody tr[aria-selected="true"] td{user-select:none}
+@media(max-width:800px){
+  .batch-bar{display:flex;align-items:center;gap:var(--space-3);position:fixed;left:0;right:0;bottom:0;z-index:7;padding:var(--space-3) var(--space-5);background:var(--white);border-top:1px solid var(--line);box-shadow:0 -4px 12px #0000001a}
+  .batch-bar span{flex:1;font-weight:600}
+}
+@media(max-width:800px){#calendar-content:has(.batch-bar){padding-bottom:5rem}}

@@ -215,6 +215,15 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       .run(new Date().toISOString(), context.actor.id, context.actor.name, context.target.id, context.target.name,
         gameId, context.date, action, JSON.stringify(context.before), JSON.stringify(schedulingSnapshot(gameId)));
   }
+  // Remove a member's entry for a game, together with legacy placeholder rows pointing back at them,
+  // and let any partner go back to looking for a partner.
+  function removeEntryRows(gameId, memberId) {
+    const markerIds = wildcardMembers().map(w => w.id);
+    if (markerIds.length)
+      db.prepare(`DELETE FROM entries WHERE game_id=? AND member_id IN (${markerIds.map(() => "?").join(",")}) AND partner_id=?`).run(gameId, ...markerIds, memberId);
+    db.prepare("UPDATE entries SET partner_id=NULL WHERE game_id=? AND partner_id=?").run(gameId, memberId);
+    db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(gameId, memberId);
+  }
   function completePair(gameId, memberId) {
     const row = db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(gameId, memberId);
     if (!row?.partner_id) throw new HttpError(409, "Both pairs must be fully registered. Refresh the calendar and try again.");
@@ -732,15 +741,66 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const notificationGame = game(gameId), notificationBefore = entrySnapshot(db, gameId);
         // Remove legacy reciprocal rows owned by placeholders that point back at
         // this member, so a cancelled assignment disappears completely.
-        const markerIds = wildcardMembers().map(w => w.id);
-        if (markerIds.length)
-          db.prepare(`DELETE FROM entries WHERE game_id=? AND member_id IN (${markerIds.map(() => "?").join(",")}) AND partner_id=?`).run(gameId, ...markerIds, user.id);
-        db.prepare("UPDATE entries SET partner_id=NULL WHERE game_id=? AND partner_id=?").run(gameId, user.id);
-        db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(gameId, user.id);
+        removeEntryRows(gameId, user.id);
         auditScheduling(context, gameId, "cancel");
         queueChanges(db, { game: notificationGame, before: notificationBefore, after: entrySnapshot(db, gameId), actor: context.actor });
       });
       return reply(200, { ok: true });
+    } },
+    // Standby and Director views: apply one duty to several dates at once. Every date is checked on its own,
+    // so a date that cannot change is skipped with a reason and never blocks the others.
+    { methods: ["POST"], path: "/api/duty-batch", run: async ({ req, body, reply }) => {
+      const actor = auth(req);
+      const duty = db.prepare("SELECT id,name FROM members WHERE id=?").get(Number(body.dutyId));
+      const type = duty ? wildcardType(duty.name) : null;
+      if (type !== "standby" && type !== "director") throw new HttpError(400, "Choose Standby or Director.");
+      if (body.action !== "add" && body.action !== "remove") throw new HttpError(400, "Choose whether to add or remove.");
+      const ids = Array.isArray(body.gameIds) ? [...new Set(body.gameIds)] : [];
+      if (!ids.length || ids.length > 60 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new HttpError(400, "Choose between 1 and 60 dates.");
+      if (body.replace !== undefined && typeof body.replace !== "boolean") throw new HttpError(400, "Choose whether to replace an existing director.");
+      if (type === "director") admin(actor);
+      let target = actor;
+      if (body.memberId !== undefined && body.memberId !== actor.id) {
+        admin(actor);
+        target = db.prepare("SELECT id,name,active FROM members WHERE id=?").get(body.memberId);
+        if (!Number.isSafeInteger(body.memberId) || !target || target.active !== 1 || wildcardType(target.name))
+          throw new HttpError(409, "That member is no longer available. Choose another active member.");
+      }
+      const results = transaction(db, () => ids.map(gameId => {
+        const row = db.prepare("SELECT * FROM games WHERE id=?").get(gameId);
+        if (!row) return { gameId, status: "skipped", reason: "This date no longer exists." };
+        const base = { gameId, date: row.date };
+        const skip = reason => ({ ...base, status: "skipped", reason });
+        if (row.date < today()) return skip("This date has passed.");
+        const before = entrySnapshot(db, gameId);
+        const holders = () => db.prepare("SELECT e.member_id AS id,m.name FROM entries e JOIN members m ON m.id=e.member_id WHERE e.game_id=? AND e.partner_id=? ORDER BY m.name").all(gameId, duty.id);
+        const record = (who, action, snapshot) => {
+          if (who.id !== actor.id) auditScheduling({ actor, target: who, date: row.date, before: snapshot }, gameId, action);
+        };
+        const drop = who => {
+          const snapshot = schedulingSnapshot(gameId);
+          removeEntryRows(gameId, who.id); record(who, "cancel", snapshot);
+        };
+        if (body.action === "remove") {
+          const found = type === "director" ? holders() : holders().filter(h => h.id === target.id);
+          if (!found.length) return skip(type === "director" ? "No director is assigned." : `${target.id === actor.id ? "You are" : target.name + " is"} not on standby.`);
+          for (const holder of found) drop(holder);
+        } else {
+          const current = db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(gameId, target.id);
+          const existing = holders();
+          if (current?.partner_id === duty.id) return skip(type === "director" ? `${target.name} is already the director.` : "Already on standby.");
+          if (current?.partner_id) return skip(`${target.id === actor.id ? "You are" : target.name + " is"} already registered with a partner or other status.`);
+          if (type === "director" && existing.length && body.replace !== true) return skip(`Already has a director (${existing.map(h => h.name).join(", ")}).`);
+          const snapshot = schedulingSnapshot(gameId);
+          db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=? AND (partner_id IS NULL OR partner_id=?)").run(gameId, duty.id, target.id);
+          db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(?,?,?) ON CONFLICT(game_id,member_id) DO UPDATE SET partner_id=excluded.partner_id").run(gameId, target.id, duty.id);
+          record(target, "register", snapshot);
+          if (type === "director") for (const holder of existing) drop(holder);
+        }
+        queueChanges(db, { game: row, before, after: entrySnapshot(db, gameId), actor });
+        return { ...base, status: "done" };
+      }));
+      return reply(200, { results, done: results.filter(r => r.status === "done").length });
     } },
     { methods: ["POST"], path: "/api/games", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);

@@ -3,6 +3,7 @@
 export function createPanels(host) {
   const { state, esc, dateLabel, timeLabel, button, schedulingMember, wildcardById, partnerWildcardType, wildcardStatus, eventLine, typeName, wildcardScheduleTitle, GAME_TYPE_LABELS } = host;
   function scheduleTables(items, action, title, details, selectedDate = null) {
+    const chosen = selectedDate instanceof Set ? selectedDate : new Set(selectedDate ? [selectedDate] : []);
     const years = new Map();
     for (const item of [...items].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))) {
       const year = item.date.slice(0, 4);
@@ -12,7 +13,7 @@ export function createPanels(host) {
     return [...years].map(([year, rows]) => `<table class="wildcard-schedule" aria-label="${esc(title)}, ${esc(year)}">
       <caption><h3>${esc(year)}</h3></caption><colgroup><col class="schedule-date-column"><col></colgroup>
       <thead class="schedule-column-headings"><tr><th scope="col">Date and time</th><th scope="col">Game and details</th></tr></thead>
-      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${g.date === selectedDate ? ' class="selected" aria-selected="true"' : ""}>
+      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${chosen.has(g.date) ? ' class="selected" aria-selected="true"' : ""}>
         <td><button type="button" class="schedule-date-button" aria-label="${esc(g.gameName || "Playing date")}, ${esc(dateLabel(g.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}, ${timeLabel(g.time)}"><span class="jump-date"><strong>${dateLabel(g.date, { month: "short", day: "numeric" })}</strong><span>${timeLabel(g.time)}</span></span></button></td>
         <td><div class="jump-copy"><strong>${esc(g.gameName || dateLabel(g.date, { weekday: "long" }))}</strong>${details(g)}</div></td>
       </tr>`).join("")}</tbody></table>`).join("");
@@ -37,8 +38,8 @@ export function createPanels(host) {
     const paned = ["standby", "director"].includes(wildcard.type);
     const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
-      ${items.length ? scheduleTables(items, paned ? "pane-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members${g.members.length ? "" : " unassigned"}">${g.members.length ? g.members.map(esc).join(", ") : `No ${dutyName(wildcard)} yet`}</span>`, paned ? state.pane.date : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
-      <p class="small-note">${paned ? (wildcard.type === "director" ? (state.user.role === "admin" ? "Select a date to assign its director." : "Select a date to see its director. Only administrators assign directors.") : "Select a date to sign up for standby.") : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
+      ${items.length ? scheduleTables(items, paned ? "duty-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members${g.members.length ? "" : " unassigned"}">${g.members.length ? g.members.map(esc).join(", ") : `No ${dutyName(wildcard)} yet`}</span>`, paned ? new Set(state.pane.dates || []) : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
+      <p class="small-note">${paned ? (wildcard.type === "director" ? (state.user.role === "admin" ? "Select a date to assign its director. Select several dates to assign them together." : "Select a date to see its director. Only administrators assign directors.") : "Select a date to sign up for standby. Select several dates to sign up for all of them.") : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
   }
   // The right-hand pane of the Standby and Director views: who has the duty on the chosen date, and how to sign up or assign someone.
   function dutyCard() {
@@ -66,6 +67,32 @@ export function createPanels(host) {
     }
     return `<div class="dance-date-header"><div class="selected-date-number" aria-hidden="true"><span>${dateLabel(game.date, { month: "short" })}</span><strong>${Number(game.date.slice(-2))}</strong></div><div><p class="eyebrow">${label}</p><h2>${esc(game.name || dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" }))}</h2><p class="muted">${timeLabel(game.time)} · Pacific time</p></div></div>
       <div class="pair-heading"><h3>${label}</h3><span>${holders.length}</span></div>${list}<div class="duty-controls">${controls}</div>`;
+  }
+  // The right-hand pane of the Standby and Director views when several dates are selected.
+  function batchCard() {
+    const wildcard = wildcardById(state.view), name = dutyName(wildcard), director = name === "director";
+    const admin = state.user.role === "admin", member = schedulingMember();
+    const dates = [...(state.pane.dates || [])].sort();
+    const options = state.calendar.members.filter(m => m.active !== 0 && !wildcardById(m.id));
+    const picker = admin ? `<label>For<select name="memberId" aria-label="Member"><option value="${member.id}">${esc(member.name)}${member.id === state.user.id ? " (you)" : ""}</option>${options.filter(m => m.id !== member.id).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label>` : "";
+    const replace = director ? '<label class="remember-device"><input type="checkbox" name="replace"><span>Replace a director already assigned</span></label>' : "";
+    const add = director ? "Assign as director" : admin ? "Sign up for standby" : "Sign me up for standby";
+    const remove = director ? "Remove the director from these dates" : admin ? "Take off standby" : "Take me off standby";
+    return `<div class="dance-date-header"><div><p class="eyebrow">${director ? "Director" : "Standby"}</p><h2>${dates.length} dates selected</h2><p class="muted">Pacific time</p></div></div>
+      <ul class="batch-dates">${dates.map(d => `<li>${esc(dateLabel(d, { weekday: "short", month: "short", day: "numeric" }))}</li>`).join("")}</ul>
+      <form class="duty-assign" data-batch>${picker}${replace}
+        <button type="button" class="primary wide" data-action="duty-batch-add">${add}</button>
+        <button type="button" class="quiet wide" data-action="duty-batch-remove">${remove}</button>
+        <button type="button" class="text-button" data-action="duty-clear">Clear selection</button></form>
+      <p class="small-note">Past dates and dates that already have a partner are skipped and listed afterwards.</p>`;
+  }
+  // What happened after a batch change: how many dates changed and why any were skipped.
+  function batchResult() {
+    const result = state.pane.result;
+    const skipped = result.skipped.map(row => `<li><strong>${esc(dateLabel(row.date, { weekday: "short", month: "short", day: "numeric" }))}</strong> ${esc(row.reason)}</li>`).join("");
+    return `<div class="dance-date-header"><div><p class="eyebrow">${esc(result.title)}</p><h2>${result.done} ${result.done === 1 ? "date" : "dates"} changed</h2></div></div>
+      ${skipped ? `<h3>Skipped</h3><ul class="batch-skipped">${skipped}</ul>` : '<p class="muted">Nothing was skipped.</p>'}
+      <button type="button" class="quiet wide" data-action="duty-clear">Done</button>`;
   }
   function openDatesPanel() {
     const member = schedulingMember();
@@ -121,5 +148,5 @@ export function createPanels(host) {
     return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc([typeName(g) || "Pairs", g.online ? "Online" : ""].filter(Boolean).join(" · "))}</span><span class="jump-members">${esc(status(g))}</span>`, state.pane.date) : '<p class="empty-copy">No assignments for today or later.</p>'}
       <p class="small-note">Select a date to see its dance card and register or change it.</p>`;
   }
-  return { scheduleTables, wildcardPanel, dutyCard, openDatesPanel, gameTypesPanel, ownDatesPanel };
+  return { scheduleTables, wildcardPanel, dutyCard, batchCard, batchResult, openDatesPanel, gameTypesPanel, ownDatesPanel };
 }

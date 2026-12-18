@@ -86,11 +86,15 @@ export function createCalendar(host) {
     const game = pane.date && state.calendar.games.find(g => g.date === pane.date);
     if (!game || (pane.edit && pane.edit.date !== pane.date)) pane.edit = null;
     if (!game) pane.date = null; else state.selected = game.date;
-    const detail = !game ? '<p class="muted">Select a date to see its dance card and register.</p>'
+    // Standby and Director: several selected dates share one card, and the outcome of the last batch change stays until dismissed.
+    const many = !!config.duty && (pane.dates || []).length > 1, result = !!config.duty && !game && !many && pane.result;
+    const detail = many ? panels.batchCard() : result ? panels.batchResult()
+      : !game ? '<p class="muted">Select a date to see its dance card and register.</p>'
       : config.duty ? panels.dutyCard()
       : !config.edit ? gameCard()
       : pane.edit?.date === game.date ? pane.edit.html : '<p class="muted" role="status">Loading the game…</p>';
-    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${config.label}" tabindex="-1">${config.list()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>`;
+    const bar = many ? `<div class="batch-bar" role="status"><span>${pane.dates.length} dates selected</span>${button("Review", "batch-review", "primary compact")}${button("Clear", "duty-clear", "quiet compact")}</div>` : "";
+    document.querySelector("#calendar-content").innerHTML = `<div class="calendar-layout open-layout${game || many || result ? " has-detail" : ""}"><section class="dance-card schedule-pane open-list" aria-label="${config.label}" tabindex="-1">${config.list()}</section><aside class="dance-card open-detail" aria-label="Dance card" tabindex="-1">${detail}</aside></div>${bar}`;
   }
   function danceCard() {
     if (state.view === "own") return panels.ownDatesPanel();

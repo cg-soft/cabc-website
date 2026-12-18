@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+bc9f40296460";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+85576ab6dfd6";
+  const FRONTEND_VERSION = "1.0.1+7d8f5be2756d";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+48abeea0c901";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-17", "Standby and Director views: click several dates to sign up or assign them all at once."],
     ["2026-12-16", "Administrators can manage the homepage slideshow: add pictures, phone versions, order and captions."],
     ["2026-12-15", "Administrators can edit the About text, using simple Markdown formatting."],
     ["2026-12-15", "Reports shows what administrators did while acting for members."],
@@ -59,7 +60,7 @@
   ];
   const app = document.querySelector("#app"), dialog = document.querySelector("#dialog");
   // The right-hand pane of a two-pane view: the chosen date, an inline edit form (Game Types), and the list position to return to on phones.
-  const emptyPane = () => ({ date: null, edit: null, returnY: null });
+  const emptyPane = () => ({ date: null, edit: null, returnY: null, dates: [], anchor: null, result: null });
   const isPhone = () => matchMedia("(max-width: 800px)").matches;
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const state = { pane: emptyPane(), token: null, csrfToken: null, user: null, config: null, month: null, selected: null, calendar: null, generation: 0, loginNotice: null, view: null, partnerPrefill: null, viewWildcards: null, actingMemberId: null, schedulingPending: false };
@@ -487,7 +488,7 @@ San Francisco, CA 94132
     const config = paneView();
     if (!config) return;
     state.partnerPrefill = state.view === "open" && state.openPartnerId ? { date, memberId: state.openPartnerId } : null;
-    state.pane = { date, edit: null, returnY: isPhone() ? window.scrollY : null };
+    state.pane = { date, edit: null, returnY: isPhone() ? window.scrollY : null, dates: [date], anchor: date, result: null };
     state.selected = date;
     if (state.calendar.games.some(g => g.date === date)) drawCalendar();
     else { state.month = date.slice(0, 7); await loadCalendar(); }
@@ -604,7 +605,55 @@ San Francisco, CA 94132
       if (state.user) await loadCalendar();
     } finally { if (control.isConnected) control.disabled = false; }
   }
+  // Standby and Director: click a date to select it, click again to deselect it, and shift-click to select a range.
+  async function dutySelect(control) {
+    const date = control.dataset.jump, pane = state.pane, wildcard = wildcardById(state.view);
+    // Members only see the director; only administrators can assign one, so there is nothing to combine.
+    if (wildcard?.type === "director" && state.user.role !== "admin") { await selectPaneDate(date); return; }
+    const rows = [...app.querySelectorAll('tr[data-action="duty-select"]')].map(row => row.dataset.jump);
+    let dates = new Set(pane.dates || []);
+    if (state.shiftKey && pane.anchor && rows.includes(pane.anchor)) {
+      const [from, to] = [rows.indexOf(pane.anchor), rows.indexOf(date)].sort((a, b) => a - b);
+      for (const day of rows.slice(from, to + 1)) dates.add(day);
+    } else if (dates.has(date)) dates.delete(date); else dates.add(date);
+    dates = [...dates].sort();
+    pane.anchor = date; pane.result = null;
+    if (dates.length === 1) { await selectPaneDate(dates[0]); return; }
+    pane.dates = dates; pane.date = null; pane.edit = null;
+    drawCalendar();
+  }
+  async function dutyBatch(control, change) {
+    const wildcard = wildcardById(state.view), pane = state.pane;
+    if (!wildcard || !["standby", "director"].includes(wildcard.type) || (pane.dates || []).length < 2) return;
+    const form = control.closest("[data-batch]");
+    const lookup = new Map(state.calendar.upcomingGames.map(game => [game.date, game.gameId]));
+    const dates = [...pane.dates], body = { dutyId: wildcard.id, action: change, gameIds: dates.map(date => lookup.get(date)).filter(Boolean) };
+    const chosen = Number(form.elements.memberId?.value);
+    if (chosen && chosen !== state.user.id) body.memberId = chosen;
+    if (form.elements.replace) body.replace = form.elements.replace.checked;
+    form.querySelectorAll("button").forEach(b => { b.disabled = true; });
+    try {
+      const result = await api("/duty-batch", "POST", body);
+      const skipped = result.results.filter(row => row.status === "skipped").map(row => ({ date: row.date, reason: row.reason }));
+      for (const date of dates) if (!lookup.get(date)) skipped.push({ date, reason: "This date is no longer on the calendar." });
+      const who = chosen && chosen !== state.user.id ? state.calendar.members.find(m => m.id === chosen)?.name : null;
+      const title = `${wildcard.type === "director" ? "Director" : "Standby"}${who ? ` · ${who}` : ""}`;
+      state.pane = { ...emptyPane(), result: { done: result.done, skipped: skipped.sort((a, b) => a.date.localeCompare(b.date)), title }, returnY: pane.returnY };
+      await loadCalendar();
+      toast(result.done ? `${result.done} ${result.done === 1 ? "date" : "dates"} changed.` : "No dates were changed.");
+      scrollToPane(app.querySelector(".open-detail"));
+    } catch (error) {
+      toast(error.message);
+      form.querySelectorAll("button").forEach(b => { b.disabled = false; });
+      if (state.user) await loadCalendar();
+    }
+  }
   const ACTIONS = {
+    "duty-select": async control => dutySelect(control),
+    "duty-clear": async () => { state.pane = emptyPane(); drawCalendar(); },
+    "batch-review": async () => scrollToPane(app.querySelector(".open-detail")),
+    "duty-batch-add": async control => dutyBatch(control, "add"),
+    "duty-batch-remove": async control => dutyBatch(control, "remove"),
     "home": async (control, action) => {
       location.hash = `#${action}`; return;
     },
@@ -785,6 +834,7 @@ San Francisco, CA 94132
   ACTIONS["roster-edit-details"] = ACTIONS["roster-act-for"];
   ACTIONS["own-date-jump"] = ACTIONS["wildcard-jump"];
   document.addEventListener("click", async (event) => {
+    state.shiftKey = event.shiftKey;
     if (state.schedulingPending) { event.preventDefault(); return; }
     const date = event.target.closest("[data-date]");
     if (date) {
