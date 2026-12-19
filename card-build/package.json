@@ -1,0 +1,15 @@
+{
+  "name": "cabc-card-build",
+  "private": true,
+  "type": "module",
+  "description": "Builds the convention card editor (bridge-craftwork/convention-card) into ../public/card. Run off the server: npm ci && npm run build.",
+  "scripts": { "build": "node patch-editor.mjs && vite build" },
+  "dependencies": {
+    "@bridge-craftwork/convention-card": "github:bridge-craftwork/convention-card#v0.65.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.0",
+    "vite": "^6.0.0"
+  }
+}

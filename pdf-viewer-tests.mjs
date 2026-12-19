@@ -184,7 +184,7 @@ test("PDF assets: exact allowlist, byte-identical public delivery, MIME, HEAD, p
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(new URL("./public" + route, import.meta.url)));
     assert.match(response.headers.get("content-type"), /\.(m?js)$/.test(route) ? /^text\/javascript/ :
-      /LICENSE[^/]*$/.test(route) ? /^text\/plain/ : /^application\/octet-stream$/);
+      /LICENSE[^/]*$/.test(route) ? /^text\/plain/ : /\.ttf$/.test(route) ? /^font\/ttf$/ : /^application\/octet-stream$/);
   }
   const head = await fetch(base + "/pdf-viewer.mjs", { method: "HEAD" });
   assert.equal(head.status, 200); assert.equal((await head.text()).length, 0);

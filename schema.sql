@@ -200,4 +200,23 @@ CREATE TABLE IF NOT EXISTS slides (
   updated_at TEXT NOT NULL
 );
 
+-- Convention cards: shared by a pair (the owner plus any editors), readable by every signed-in member.
+-- Existing databases get these tables from `node manage.mjs install-cards`.
+CREATE TABLE IF NOT EXISTS convention_cards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES members(id),
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
+  description TEXT CHECK(description IS NULL OR length(description)<=400),
+  card_data TEXT CHECK(card_data IS NULL OR (json_valid(card_data) AND length(card_data)<=262144)),
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by INTEGER REFERENCES members(id)
+);
+CREATE TABLE IF NOT EXISTS convention_card_editors (
+  card_id INTEGER NOT NULL REFERENCES convention_cards(id) ON DELETE CASCADE,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  PRIMARY KEY (card_id, member_id)
+);
+
 PRAGMA user_version = 1;

@@ -1,0 +1,4 @@
+/* The ACBL form view's field type. The editor would add these rules from a script-made style element, which the
+   site's security policy (no inline styles) refuses, so they live in the built stylesheet instead. */
+@font-face { font-family: 'Barlow Condensed Card'; src: url(../node_modules/@bridge-craftwork/convention-card/assets/fonts/BarlowCondensed-Regular.ttf) format('truetype'); font-weight: 400; }
+@font-face { font-family: 'Barlow Condensed Card'; src: url(../node_modules/@bridge-craftwork/convention-card/assets/fonts/BarlowCondensed-SemiBold.ttf) format('truetype'); font-weight: 600; }

@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+7d8f5be2756d";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+48abeea0c901";
+  const FRONTEND_VERSION = "1.0.1+838345944d0e";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+fe89e203eb36";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-18", "New Convention cards view: each pair can share and edit a card, linked from the dance card."],
     ["2026-12-17", "Standby and Director views: click several dates to sign up or assign them all at once."],
     ["2026-12-16", "Administrators can manage the homepage slideshow: add pictures, phone versions, order and captions."],
     ["2026-12-15", "Administrators can edit the About text, using simple Markdown formatting."],
@@ -73,7 +74,7 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
+    state.calendar = null; state.cards = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
@@ -101,13 +102,14 @@
   // One View menu moves between every member screen; the calendar and schedules share the #calendar route.
   const currentView = () => {
     const screen = location.hash.slice(1);
+    if (screen.startsWith("cards/")) return "cards";
     if (screen !== "calendar") return screen;
     return typeof state.view === "string" ? state.view : state.view ? `w${state.view}` : "calendar";
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
+      option("cards", "Convention cards"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -196,7 +198,7 @@
         if (dialog.open) dialog.close();
         location.hash = "#login";
       }
-      throw new Error(result.error || "Unable to complete that request.");
+      throw Object.assign(new Error(result.error || "Unable to complete that request."), { status: response.status, data: result });
     }
     return result;
   }
@@ -219,6 +221,7 @@
     else if (screen === "about") renderAbout();
     else if (screen === "help") renderHelp();
     else if (screen === "calendar" && state.user) renderCalendar();
+    else if ((screen === "cards" || /^cards\/\d+$/.test(screen)) && state.user) void renderCards();
     else if (screen === "documents" && state.user) void renderDocuments();
     else if (screen === "profile" && state.user) void renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
@@ -433,7 +436,7 @@ San Francisco, CA 94132
   const paneView = () => calendar.paneView();
   function buildScreens(modules) {
     panels = modules.panels.createPanels({ state, esc, dateLabel, timeLabel, button, schedulingMember, wildcardById, partnerWildcardType, wildcardStatus, eventLine, typeName, wildcardScheduleTitle, GAME_TYPE_LABELS });
-    calendar = modules.calendar.createCalendar({ document, state, app, esc, dateLabel, timeLabel, button, header, viewControl, installHelp, drawActingControls, drawViewBar, schedulingMember, actingForMember, wildcardById, wildcardList, partnerWildcardType, wildcardStatus, pairRowsFor, typeName, typeTag, panels });
+    calendar = modules.calendar.createCalendar({ document, state, app, esc, dateLabel, timeLabel, button, header, viewControl, installHelp, drawActingControls, drawViewBar, schedulingMember, actingForMember, wildcardById, wildcardList, partnerWildcardType, wildcardStatus, pairRowsFor, typeName, typeTag, panels, cardLink });
   }
   const loadPanels = async () => {
     if (calendar) return;
@@ -458,6 +461,7 @@ San Francisco, CA 94132
       await loadPanels();
       if (generation !== state.generation || !container.isConnected) return;
       state.calendar = response;
+      if (!state.cards) void loadCards();
       state.user = response.user;
       state.month = response.month;
       state.config.today = response.today;
@@ -1029,6 +1033,29 @@ San Francisco, CA 94132
   // The Add member and Deactivate buttons on the Accounts page.
   async function accountsAction(run) {
     try { run(await loadAccounts()); } catch { toast("Accounts could not be loaded. Reload the page and try again."); }
+  }
+  // The Convention cards pages live in cards-page.mjs and are loaded the first time they are opened.
+  let cardsScreen = null;
+  // A small "Card" link beside a pair whose convention card both partners can edit (the most recently changed one).
+  const cardLink = (a, b) => {
+    const has = (card, id) => card.ownerId === id || card.editors.some(e => e.id === id);
+    const card = (state.cards || []).find(c => has(c, a) && has(c, b));
+    return card ? ` <a class="card-link" href="#cards/${card.id}" aria-label="Convention card of ${esc(card.name)}">Card</a>` : "";
+  };
+  async function loadCards() {
+    try { state.cards = (await api("/convention-cards", "GET", undefined, "json", true)).cards; } catch { state.cards = state.cards || []; }
+    if (state.user && location.hash === "#calendar" && state.calendar && document.querySelector("#calendar-content")) drawCalendar();
+  }
+  async function renderCards() {
+    const identity = sessionIdentity();
+    try {
+      cardsScreen ||= (await importModule("cards-page.mjs")).createCards({ state, app, api, esc, button, header, viewControl, loadViewWildcards, loadCards, toast });
+    } catch {
+      if (sessionIdentity() === identity && /^#cards/.test(location.hash))
+        app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">Convention cards could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && /^#cards/.test(location.hash)) cardsScreen.render();
   }
   // The Slideshow page (administrators) lives in slides-page.mjs and is loaded the first time it is opened.
   let slidesScreen = null;

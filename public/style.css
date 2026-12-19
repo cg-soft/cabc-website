@@ -618,3 +618,29 @@ dialog textarea[name="alt"]{width:100%;font:inherit}
   .batch-bar span{flex:1;font-weight:600}
 }
 @media(max-width:800px){#calendar-content:has(.batch-bar){padding-bottom:5rem}}
+
+.cc-list{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-3)}
+.cc-card{display:flex;flex-wrap:wrap;gap:var(--space-3);justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-4)}
+.cc-info{min-width:0;flex:1 1 14rem}
+.cc-info h2{margin:0 0 var(--space-2);font-size:1.15rem;overflow-wrap:anywhere}
+.cc-info p{margin:0}
+.cc-buttons{display:flex;gap:var(--space-2);margin:0;align-items:center}
+.cc-buttons .button,.cc-buttons button{padding:.35rem .8rem;font-size:var(--text-sm);min-height:2.25rem;display:inline-flex;align-items:center}
+.cc-new{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-3) var(--space-4);margin:var(--space-4) 0}
+.cc-new summary{cursor:pointer;font-weight:600}
+.cc-new-body{display:grid;gap:var(--space-3);margin-top:var(--space-3);max-width:28rem}
+.cc-form-buttons{display:flex;gap:var(--space-3);flex-wrap:wrap;margin:0}
+.cc-dup{flex:1 1 100%;margin:0;border:0;border-radius:0;background:none;padding:0}
+.cc-new-body label{display:grid;gap:var(--space-1)}
+.cc-back{font-weight:600}
+.cc-head h1{margin:0 0 var(--space-1);overflow-wrap:anywhere}
+.cc-share{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-3) var(--space-4);margin:var(--space-3) 0}
+.cc-share summary{cursor:pointer;font-weight:600}
+.cc-editors{margin:var(--space-2) 0;padding-left:1.2rem}
+.cc-add{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin:var(--space-2) 0 0}
+.card-frame{display:block;width:100%;height:calc(100dvh - 1rem);min-height:32rem;border:1px solid var(--line);border-radius:8px;background:#f5f3ef}
+.card-link{color:inherit;text-decoration:underline;font-weight:600;font-size:var(--text-sm);margin-left:.4em;white-space:nowrap}
+.cc-info h2 a{color:inherit;text-decoration:none}
+.cc-info h2 a:hover{text-decoration:underline}
+.cc-buttons a.button{border:1px solid var(--line);border-radius:6px;background:var(--white);color:inherit;text-decoration:none;font-weight:600;padding:.35rem .9rem}
+.cc-back{color:inherit}

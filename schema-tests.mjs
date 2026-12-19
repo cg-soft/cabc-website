@@ -16,7 +16,7 @@ test("a new installation gets the complete schema from schema.sql alone", t => {
   assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
   verifySchema(db);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row => row.name).sort();
-  assert.deepEqual(tables, ["document_audit", "documents", "entries", "games", "login_history", "members", "metadata", "notification_outbox",
+  assert.deepEqual(tables, ["convention_card_editors", "convention_cards", "document_audit", "documents", "entries", "games", "login_history", "members", "metadata", "notification_outbox",
     "notification_preferences", "profile_audit", "registration_audit", "sessions", "slides", "team_members"]);
   assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key LIKE 'migration:%'").get().n, 0);
   assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);

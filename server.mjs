@@ -6,6 +6,7 @@ import path from "node:path";
 import { VERSION } from "./release.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
+import { createCardHandler } from "./convention-cards.mjs";
 import { createSlideHandler } from "./slides.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
@@ -14,6 +15,8 @@ import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
 import { validateContact, readContact, saveContact, auditProfile, auditRole, rosterRows } from "./profile.mjs";
 import { ROOT, openDatabase, verifySchema, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
+// The convention card editor (built from card-build/ into public/card/): its page and hashed assets only.
+const CARD_ASSET = /^\/card\/(?:index\.html|assets\/[A-Za-z0-9_.-]+\.(?:js|css|pdf|ttf|webp))$/;
 const HELP_ASSETS = new Set(Array.from({ length: 6 }, (_, i) => `/help/step-${i + 1}.png`));
 const SERVER_STARTED_AT = new Date().toISOString();
 const SESSION_COOKIE = "__Host-cabc_session";
@@ -109,6 +112,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
   const handleSlides = createSlideHandler({ db, authenticate: auth });
+  const handleCards = createCardHandler({ db, authenticate: auth });
   function gameName(value = "") {
     if (typeof value !== "string" || value.trim().length > 80)
       throw new HttpError(400, "Game name must be text of at most 80 characters.");
@@ -846,12 +850,12 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const route = url.pathname;
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
-        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
+        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/cards-page.mjs": "cards-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
           "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",
           "/slides/cabc-65.webp": "slides/cabc-65.webp", "/slides/cabc-collage-2.webp": "slides/cabc-collage-2.webp", "/slides/cabc-collage-2-portrait.webp": "slides/cabc-collage-2-portrait.webp", "/favicon.png": "favicon.png", "/club-logo.png": "club-logo.png" };
-        const file = Object.hasOwn(files, route) ? files[route] : (PDF_ASSETS.has(route) || HELP_ASSETS.has(route)) ? route.slice(1) : null;
+        const file = Object.hasOwn(files, route) ? files[route] : (PDF_ASSETS.has(route) || HELP_ASSETS.has(route) || CARD_ASSET.test(route)) ? route.slice(1) : route === "/card/" ? "card/index.html" : null;
         if (!file) throw new HttpError(404, "Not found.");
         let content;
         try { content = await readFile(path.join(publicRoot, file)); }
@@ -860,15 +864,19 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
             throw new HttpError(404, "Public file not found. Check PUBLIC_DIR and uploaded assets.");
           throw error;
         }
-        const mime = file.endsWith(".html") ? "text/html" : file.endsWith(".css") ? "text/css" : /\.(m?js)$/.test(file) ? "text/javascript" : file.endsWith(".webmanifest") ? "application/manifest+json" : file.endsWith(".png") ? "image/png" : file.endsWith(".webp") ? "image/webp" : /LICENSE[^/]*$/.test(file) ? "text/plain" : "application/octet-stream";
+        const mime = file.endsWith(".html") ? "text/html" : file.endsWith(".css") ? "text/css" : /\.(m?js)$/.test(file) ? "text/javascript" : file.endsWith(".webmanifest") ? "application/manifest+json" : file.endsWith(".png") ? "image/png" : file.endsWith(".webp") ? "image/webp" : file.endsWith(".pdf") ? "application/pdf" : file.endsWith(".ttf") ? "font/ttf" : /LICENSE[^/]*$/.test(file) ? "text/plain" : "application/octet-stream";
         const textual = mime.startsWith("text/") || mime === "application/manifest+json";
-        res.writeHead(200, { "Content-Type": textual ? `${mime}; charset=utf-8` : mime, "Cache-Control": "no-cache" });
+        res.writeHead(200, { "Content-Type": textual ? `${mime}; charset=utf-8` : mime, "Cache-Control": file.startsWith("card/assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
         res.end(req.method === "HEAD" ? undefined : content);
         return;
       }
       // Slides are public to read; their handler checks administrator access for everything else.
       if (route === "/api/slides" || route === "/api/slides/order" || /^\/api\/slides\/\d+(\/(image|portrait))?$/.test(route)) {
         await handleSlides(req, res, url, reply);
+        return;
+      }
+      if (route === "/api/convention-cards" || /^\/api\/convention-cards\/\d+(\/editors)?$/.test(route)) {
+        await handleCards(req, res, url, reply);
         return;
       }
       if (route === "/api/documents" || /^\/api\/documents\/\d+(\/file)?$/.test(route)) {
