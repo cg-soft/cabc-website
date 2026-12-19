@@ -73,9 +73,11 @@ test("About includes a separate closed dated change history after Website versio
   for (let visit = 0; visit < 2; visit++) {
     const html = aboutMarkup();
     const panels = [...html.matchAll(/<details([^>]*)>([\s\S]*?)<\/details>/g)];
-    assert.equal(panels.length, 2);
+    assert.equal(panels.length, 3);
     assert.match(panels[0][2], /Website version/);
     assert.match(panels[1][2], /<summary id="changes-heading">Recent changes<\/summary>/);
+    assert.match(panels[2][2], /<summary id="credits-heading">Credits<\/summary>/);
+    assert.doesNotMatch(panels[2][1], /\bopen\b/);
     assert.doesNotMatch(panels[1][1], /\bopen\b/);
     const entries = [...panels[1][2].matchAll(/<li><time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time><span>([^<]+)<\/span><\/li>/g)];
     assert.ok(entries.length >= 10);

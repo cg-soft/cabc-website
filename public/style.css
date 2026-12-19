@@ -180,7 +180,7 @@ figcaption{position:absolute;bottom:var(--space-8);left:clamp(var(--space-5),4vw
 .version-panel dt{color:var(--muted)}
 .version-panel dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .version-panel .version-status{margin-top:var(--space-5);font-size:var(--text-sm);line-height:1.55}
-.changes-panel{margin-top:var(--space-3)}
+.changes-panel,.credits-panel{margin-top:var(--space-3)}
 .changes-note{margin:0;font-size:var(--text-sm);color:var(--muted);line-height:1.55}
 .change-list{list-style:none;margin:var(--space-3) 0 0;padding:0}
 .change-list li{display:grid;grid-template-columns:6rem minmax(0,1fr);gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line);font-size:var(--text-sm);line-height:1.55}
@@ -644,3 +644,7 @@ dialog textarea[name="alt"]{width:100%;font:inherit}
 .cc-info h2 a:hover{text-decoration:underline}
 .cc-buttons a.button{border:1px solid var(--line);border-radius:6px;background:var(--white);color:inherit;text-decoration:none;font-weight:600;padding:.35rem .9rem}
 .cc-back{color:inherit}
+.credits-list{list-style:none;margin:var(--space-3) 0 0;padding:0}
+.credits-list li{display:grid;gap:var(--space-1);padding:var(--space-3) 0;border-top:1px solid var(--line);font-size:var(--text-sm);line-height:1.55}
+.credits-list a{font-weight:600;overflow-wrap:anywhere}
+.credits-list span{color:var(--muted);overflow-wrap:anywhere}

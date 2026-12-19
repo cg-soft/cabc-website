@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+14f48201b842";
+  const FRONTEND_VERSION = "1.0.1+a71d0d1ff659";
   const EXPECTED_BACKEND_VERSION = "1.0.1+9c676d7766a2";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-18", "About now has a Credits section listing the third-party software and fonts we use."],
     ["2026-12-18", "New Convention cards view: each pair can share and edit a card, linked from the dance card."],
     ["2026-12-17", "Standby and Director views: click several dates to sign up or assign them all at once."],
     ["2026-12-16", "Administrators can manage the homepage slideshow: add pictures, phone versions, order and captions."],
@@ -303,6 +304,19 @@
         <aside class="help-footer"><p><strong>Not ready to pick a partner?</strong> Use the same dropdown to choose Standby or mark yourself Unavailable.</p>${next}</aside>
       </main>`;
   }
+  // Third-party software and material the site depends on: name, what it is used for, license, and where to find it.
+  const CREDITS = [
+    ["Convention card editor", "bridge-craftwork/convention-card v0.65.0, the editor behind Convention cards", "MIT or Apache-2.0", "https://github.com/bridge-craftwork/convention-card"],
+    ["Vue", "Runs the convention card editor", "MIT", "https://vuejs.org/"],
+    ["Vite and its Vue plugin", "Builds the convention card editor", "MIT", "https://vite.dev/"],
+    ["PDF.js", "Mozilla's PDF reader, used for Documents", "Apache-2.0", "https://mozilla.github.io/pdf.js/"],
+    ["Nodemailer", "Sends the notification emails", "MIT-0", "https://nodemailer.com/"],
+    ["Node.js", "Runs the website's server, including its built-in SQLite database", "MIT", "https://nodejs.org/"],
+    ["DM Sans and Libre Caslon Display", "Page fonts, served by Google Fonts", "SIL Open Font License", "https://fonts.google.com/"],
+    ["Barlow Condensed", "Type on the printed-style convention card", "SIL Open Font License", "https://fonts.google.com/specimen/Barlow+Condensed"],
+    ["ACBL convention card forms", "The ACBL Classic and ACBL New card layouts remain the property of the American Contract Bridge League", "ACBL", "https://www.acbl.org/"]
+  ];
+
   function renderAbout() {
     document.title = "About | Chinese American Bridge Club";
     app.innerHTML = header(state.user ? viewControl() + button("Log out", "logout", "quiet") : button("Home", "home", "quiet") + button("Login", "login", "primary")) +
@@ -318,6 +332,10 @@
       <details class="version-panel changes-panel" aria-labelledby="changes-heading"><summary id="changes-heading">Recent changes</summary><div class="version-content">
       <p class="changes-note">Website updates, newest first. Dates refer to code changes, not installation dates.</p>
       <ul class="change-list">${WEBSITE_CHANGES.map(([date, summary]) => `<li><time datetime="${esc(date)}">${esc(date)}</time><span>${esc(summary)}</span></li>`).join("")}</ul>
+      </div></details>
+      <details class="version-panel credits-panel" aria-labelledby="credits-heading"><summary id="credits-heading">Credits</summary><div class="version-content">
+      <p class="changes-note">This website is built with the following third-party software and material. Thank you to their authors.</p>
+      <ul class="credits-list">${CREDITS.map(([name, use, license, url]) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span>${esc(use)}. License: ${esc(license)}.</span></li>`).join("")}</ul>
       </div></details>
       <div class="small-note">The homepage currently uses illustrative photographs, not photographs of the club’s venue.</div></main>`;
     void loadBackendVersion(app.querySelector(".version-panel"));
