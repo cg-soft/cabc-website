@@ -32,6 +32,7 @@ test("convention cards", async t => {
       assert.equal((await call("GET", "/convention-cards")).status, 401);
       assert.equal((await call("POST", "/convention-cards", ann, { copyFrom: "x" })).status, 400);
       assert.equal((await call("POST", "/convention-cards", ann, { name: "Ann & Bob", editorIds: [999] })).status, 400);
+      assert.equal((await call("POST", "/convention-cards", ann, { editorIds: [ids.Bob, ids.Cy] })).status, 400, "a card has a single partner");
       const made = await call("POST", "/convention-cards", ann, { name: "Ann & Bob", editorIds: [ids.Bob, ids.Ann] });
       assert.equal(made.status, 201);
       card = made.body.card;

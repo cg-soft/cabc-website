@@ -66,6 +66,7 @@ export function createCardHandler({ db, authenticate }) {
     if (ids === undefined) return undefined;
     if (!Array.isArray(ids) || ids.length > MAX_EDITORS || ids.some(v => !Number.isSafeInteger(v))) throw new HttpError(400, "Invalid list of editors.");
     const unique = [...new Set(ids)].filter(v => v !== ownerId);
+    if (unique.length > 1) throw new HttpError(400, "A card is played with a single partner. Duplicate the card for another partner.");
     for (const id of unique) {
       const m = db.prepare("SELECT name,active FROM members WHERE id=?").get(id);
       if (!m || m.active !== 1 || wildcardType(m.name)) throw new HttpError(400, "Choose active club members as editors.");

@@ -2,3 +2,7 @@
    site's security policy (no inline styles) refuses, so they live in the built stylesheet instead. */
 @font-face { font-family: 'Barlow Condensed Card'; src: url(../node_modules/@bridge-craftwork/convention-card/assets/fonts/BarlowCondensed-Regular.ttf) format('truetype'); font-weight: 400; }
 @font-face { font-family: 'Barlow Condensed Card'; src: url(../node_modules/@bridge-craftwork/convention-card/assets/fonts/BarlowCondensed-SemiBold.ttf) format('truetype'); font-weight: 600; }
+
+/* Keep the controls inside a narrow screen: let the toolbar groups and skill pills wrap instead of scrolling sideways. */
+div.control-group { flex-wrap: wrap; max-width: 100%; }
+div.control-group .pill-group { flex-wrap: wrap; max-width: 100%; }

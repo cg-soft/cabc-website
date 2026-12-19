@@ -64,7 +64,7 @@ export function createCards(host) {
         <p class="form-error" role="alert" data-cc-error></p>
         <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create copy</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details></li>`).join("");
     shell(`<div class="profile-heading"><p class="eyebrow">Members</p><h1>Convention cards</h1></div>
-      <p class="small-note">Your cards: the ones you own or play with a partner. Other pairs' cards open from the pair on a dance card.</p>
+      <p class="small-note">Your cards: the ones you own or play with a partner.</p>
       <details class="cc-new" data-cc-new><summary>New card</summary><div class="cc-new-body">
         <label>Partner who plays this card<select data-cc-partner>${options(list, "No partner yet")}</select></label>
         <p class="small-note" data-cc-preview></p>
@@ -95,14 +95,14 @@ export function createCards(host) {
     try { [card, list] = [(await api(`/convention-cards/${id}`)).card, await members()]; }
     catch (error) { if (onPage()) shell(`<p class="form-error" role="alert">${esc(error.message || "The convention card could not be loaded.")}</p><p><a class="button quiet" href="#cards">All convention cards</a></p>`); return; }
     if (current() !== `cards/${id}`) return;
-    const editorRows = card.editors.map(e => `<li>${esc(e.name)}${card.canManage ? ` <button type="button" class="quiet small" data-cc="remove-editor" data-member="${e.id}" aria-label="Remove ${esc(e.name)} from this card">Remove</button>` : ""}</li>`).join("");
-    const addable = list.filter(m => m.id !== card.ownerId && !card.editors.some(e => e.id === m.id));
+    const partner = card.editors[0];
+    const addable = list.filter(m => m.id !== card.ownerId && m.id !== partner?.id);
     shell(`<p><a href="#cards" class="cc-back">← My convention cards</a></p>
       <div class="cc-head"><h1>${esc(card.name)}</h1>
-        <p class="small-note">Owner ${esc(card.ownerName)}. ${card.canEdit ? "You play this card, so you can edit it." : "You can read this card; only the owner and the partners who play it can change it."}</p></div>
-      <details class="cc-share"${card.canManage && !card.editors.length ? " open" : ""}><summary>Who plays this card${card.editors.length ? ` (${card.editors.length + 1})` : ""}</summary>
-        <ul class="cc-editors"><li>${esc(card.ownerName)} (owner, plays this card)</li>${editorRows}</ul>
-        ${card.canManage ? `<p class="cc-add"><select data-cc-partner aria-label="Partner who plays this card">${options(addable, "Select a partner who plays this card…")}</select> <button type="button" class="quiet small" data-cc="add-editor">Add partner</button></p>
+        <p class="small-note">Owner ${esc(card.ownerName)}. ${card.canEdit ? "You play this card, so you can edit it." : "You can read this card; only the owner and the partner who plays it can change it."}</p></div>
+      <details class="cc-share"${card.canManage && !partner ? " open" : ""}><summary>Partner</summary>
+        <p class="cc-editors">${partner ? `Played with ${esc(partner.name)}.${card.canManage ? ` <button type="button" class="quiet small" data-cc="remove-editor" data-member="${partner.id}" aria-label="Remove ${esc(partner.name)} from this card">Remove</button>` : ""}` : "No partner selected yet."}</p>
+        ${card.canManage ? `<p class="cc-add"><select data-cc-partner aria-label="Partner who plays this card">${options(addable, partner ? "Choose a different partner…" : "Select a partner who plays this card…")}</select> <button type="button" class="quiet small" data-cc="add-editor">${partner ? "Change partner" : "Save partner"}</button></p>
         <p class="form-error" role="alert" data-cc-error></p>` : ""}
       </details>
       <iframe class="card-frame" title="Convention card editor"></iframe>`, card.name);
@@ -128,10 +128,10 @@ export function createCards(host) {
         await api(`/convention-cards/${card.id}`, "DELETE", {}); await loadCards(); toast("Convention card deleted."); await renderList();
       } else if (name === "add-editor" || name === "remove-editor") {
         const card = state.cardOpen;
-        const ids = card.editors.map(e => e.id).filter(id => name !== "remove-editor" || id !== Number(control.dataset.member));
+        const ids = [];
         if (name === "add-editor") { if (!select.value) return error("Select a partner first."); ids.push(Number(select.value)); }
         await api(`/convention-cards/${card.id}/editors`, "PUT", { editorIds: ids }); await loadCards();
-        toast("Partners saved."); await renderCard(card.id);
+        toast("Partner saved."); await renderCard(card.id);
       }
     } catch (e) { const box = (control.closest("details") || app).querySelector("[data-cc-error]"); if (box) box.textContent = e.message; else toast(e.message); }
     finally { busy = false; if (control.isConnected) control.disabled = false; }
