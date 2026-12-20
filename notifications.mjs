@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { gameTitle } from "./game-types.mjs";
-import { transaction, wildcardType } from "./db.mjs";
+import { transaction, wildcardType, hashToken } from "./db.mjs";
 
 export const MAIL_FROM = { name: "CABC Calendar", address: "calendar@cabc.club" };
 export function preference(db, memberId) {
@@ -31,6 +31,8 @@ export function queueChanges(db, { game, before, after, actor, cancelledGame = f
     const member = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(id);
     if (!member || member.active !== 1 || wildcardType(member.name)) continue;
     if (!preference(db, id).enabled) continue;
+    // A guest who has not yet registered hears only from the invitation email.
+    if (db.prepare("SELECT 1 FROM guest_accounts WHERE member_id=? AND activated_at IS NULL").get(id)) continue;
     const partner = next?.partner_id
       ? db.prepare("SELECT name FROM members WHERE id=?").get(next.partner_id)?.name || null : null;
     const kind = cancelledGame ? "game-cancelled" : !next ? "cancelled" : old?.partner_id && !next.partner_id ? "partner-cancelled" : "registered";
@@ -56,7 +58,17 @@ export function mailConfiguration(env = process.env) {
   if (!Number.isInteger(batch) || batch < 1 || batch > 20) throw new Error("MAIL_BATCH_SIZE must be 1 to 20.");
   return { host, port, secure: true, auth: { user, pass }, site: site.href.replace(/\/$/, ""), batch };
 }
+function renderInvite(payload, site) {
+  const link = `${site}/#welcome/${payload.token}`;
+  return {
+    from: MAIL_FROM,
+    ...(/^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(payload.actorEmail || "") ? { replyTo: payload.actorEmail } : {}),
+    subject: `${payload.inviterName} invited you to the Chinese American Bridge Club`.replace(/[\r\n]/g, " ").slice(0, 240),
+    text: `Hello ${payload.memberName},\n\n${payload.inviterName} has invited you to play bridge with the Chinese American Bridge Club. Use the link below to choose a password and see the playing dates you are invited to. The link works once and expires in ${payload.days} days.\n\n${link}\n\nIf you were not expecting this message, you can ignore it. Replies go to ${payload.inviterName}.\n`
+  };
+}
 export function renderMail(payload, token, site = "https://cabc.club") {
+  if (payload.kind === "guest-invite") return renderInvite(payload, site);
   const { kind, game, partner } = payload;
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${game.date}T12:00:00Z`));
   const [hour, minute] = game.time.split(":").map(Number);
@@ -125,6 +137,29 @@ export async function processQueue(db, { transport, batch = 5, site = "https://c
       // false exactly when this recipient performed the action themselves.
       if (payload.delegated === false) {
         db.prepare("UPDATE notification_outbox SET state='skipped',locked_until=NULL,last_error='Recipient performed this action; self-notification suppressed.' WHERE id=?").run(row.id);
+        continue;
+      }
+      if (payload.kind === "guest-invite") {
+        const live = db.prepare(`SELECT 1 FROM guest_invites i JOIN guest_accounts g ON g.member_id=i.member_id JOIN members m ON m.id=i.member_id
+          WHERE i.token_hash=? AND i.used_at IS NULL AND i.expires_at>? AND g.activated_at IS NULL AND m.active=1 AND m.email=?`).get(hashToken(payload.token || ""), now(), row.email);
+        if (!live) {
+          db.prepare("UPDATE notification_outbox SET state='skipped',locked_until=NULL,payload_json=?,last_error='Invitation already used, replaced or expired.' WHERE id=?").run(JSON.stringify({ ...payload, token: null }), row.id);
+          continue;
+        }
+        let phase = "verify";
+        try {
+          const message = { ...renderMail(payload, null, site), to: row.email, messageId: `<${row.id}@cabc.club>` };
+          await transport.verify?.();
+          phase = "send";
+          await transport.sendMail(message);
+          // The link is a credential; once the message is sent it no longer needs to be kept.
+          db.prepare("UPDATE notification_outbox SET state='sent',locked_until=NULL,last_error=NULL,payload_json=? WHERE id=?").run(JSON.stringify({ ...payload, token: null }), row.id);
+        } catch (error) {
+          const problem = failure(error, phase), attempts = row.attempts + 1;
+          const state = problem.state === "pending" && attempts >= 5 ? "failed" : problem.state;
+          db.prepare("UPDATE notification_outbox SET state=?,locked_until=NULL,last_error=?,next_attempt=? WHERE id=?")
+            .run(state, problem.reason, now() + Math.min(3600000, 60000 * 2 ** attempts), row.id);
+        }
         continue;
       }
       const pref = preference(db, row.member_id);

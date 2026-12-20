@@ -219,4 +219,24 @@ CREATE TABLE IF NOT EXISTS convention_card_editors (
   PRIMARY KEY (card_id, member_id)
 );
 
+-- Guest accounts: invited by a member, able to see only the dates they were invited to and to partner a convention card.
+-- A member listed here is a guest; deleting the row promotes them to an ordinary member. activated_at stays NULL until the
+-- guest has chosen a password. Invitation links are single-use and stored only as hashes.
+-- Existing databases get these tables from `node manage.mjs install-guests`.
+CREATE TABLE IF NOT EXISTS guest_accounts (
+  member_id INTEGER PRIMARY KEY REFERENCES members(id),
+  invited_by INTEGER NOT NULL REFERENCES members(id),
+  created_at TEXT NOT NULL,
+  activated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS guest_invites (
+  token_hash TEXT PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  invited_by INTEGER NOT NULL REFERENCES members(id),
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS guest_invites_member ON guest_invites(member_id);
+
 PRAGMA user_version = 1;

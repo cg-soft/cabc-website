@@ -18,7 +18,7 @@ export function logins(db, days, now = Date.now()) {
 }
 // Active members with no recorded sign-in. Sign-ins are only recorded from the day login history began.
 export function neverLoggedIn(db) {
-  const members = db.prepare("SELECT id,name,email FROM members WHERE active=1 AND id NOT IN (SELECT member_id FROM login_history) ORDER BY name,email").all()
+  const members = db.prepare("SELECT id,name,email FROM members WHERE active=1 AND id NOT IN (SELECT member_id FROM login_history) AND id NOT IN (SELECT member_id FROM guest_accounts) ORDER BY name,email").all()
     .filter(member => !wildcardType(member.name)).map(member => ({ name: member.name, email: member.email }));
   const first = db.prepare("SELECT min(created_at) AS first FROM login_history").get().first;
   return { members, recordedSince: first || null };

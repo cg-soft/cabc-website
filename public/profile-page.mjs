@@ -30,7 +30,7 @@ export function createProfile(host) {
       const id = actingForMember() ? state.actingMemberId : null;
       const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
-      const feed = data.delegated ? null : await api("/calendar/feed");
+      const feed = data.delegated || state.user.role === "guest" ? null : await api("/calendar/feed");
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
       container.innerHTML = sections(data, feed);
       wireFeed(container, feed);

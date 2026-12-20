@@ -28,7 +28,7 @@ export function createCards(host) {
   const onPage = () => current() === "cards" || current().startsWith("cards/");
   async function members() {
     if (roster) return roster;
-    roster = (await api("/roster")).members.filter(m => m.id !== state.user.id);
+    roster = (await api("/convention-cards/partners")).members;
     return roster;
   }
   const options = (list, none) => `<option value="">${none}</option>` + list.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
@@ -52,26 +52,27 @@ export function createCards(host) {
     catch (error) { if (onPage()) shell(`<p class="form-error" role="alert">${esc(error.message || "Convention cards could not be loaded.")}</p>`); return; }
     if (!onPage() || current() !== "cards") return;
     state.cards = cards;
+    const guest = state.user.role === "guest";
     const mine = cards.filter(card => card.role !== "viewer");   // the list holds your own cards; anyone's card opens from its pair on a dance card
     const items = mine.map(card => `<li class="cc-card" data-cc-card="${card.id}">
       <div class="cc-info"><h2><a href="#cards/${card.id}">${esc(card.name)}</a></h2>
         <p class="small-note">${who(card)}</p><p class="small-note">${updated(card)}</p></div>
       <p class="cc-buttons"><a class="button quiet small" href="#cards/${card.id}">${card.canEdit ? "Open" : "View"}</a>${card.canManage ? `<button type="button" class="quiet small danger" data-cc="delete" data-card="${card.id}">Delete</button>` : ""}</p>
-      <details class="cc-new cc-dup" data-cc-dup data-copy="${card.id}"><summary>Duplicate card</summary><div class="cc-new-body">
+      ${guest ? "" : `<details class="cc-new cc-dup" data-cc-dup data-copy="${card.id}"><summary>Duplicate card</summary><div class="cc-new-body">
         <label>Partner who plays the copy<select data-cc-partner>${options(list, "No partner yet")}</select></label>
         <p class="small-note" data-cc-preview></p>
         <p class="small-note">The new card starts as a copy of this one, with the new names on it.</p>
         <p class="form-error" role="alert" data-cc-error></p>
-        <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create copy</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details></li>`).join("");
+        <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create copy</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details>`}</li>`).join("");
     shell(`<div class="profile-heading"><p class="eyebrow">Members</p><h1>Convention cards</h1></div>
       <p class="small-note">Your cards: the ones you own or play with a partner.</p>
-      <details class="cc-new" data-cc-new><summary>New card</summary><div class="cc-new-body">
+      ${guest ? "" : `<details class="cc-new" data-cc-new><summary>New card</summary><div class="cc-new-body">
         <label>Partner who plays this card<select data-cc-partner>${options(list, "No partner yet")}</select></label>
         <p class="small-note" data-cc-preview></p>
         <p class="small-note">The new card starts from a standard 2/1 card. Change it in the editor.</p>
         <p class="form-error" role="alert" data-cc-error></p>
-        <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create card</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details>
-      ${mine.length ? `<ul class="cc-list">${items}</ul>` : '<p class="small-note">You have no convention cards yet. Create one with your partner above.</p>'}`);
+        <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create card</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details>`}
+      ${mine.length ? `<ul class="cc-list">${items}</ul>` : `<p class="small-note">${guest ? "You have no convention cards yet. A member can make you the partner on a card." : "You have no convention cards yet. Create one with your partner above."}</p>`}`);
     app.querySelectorAll("details.cc-new").forEach(previewName);
   }
 

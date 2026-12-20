@@ -64,7 +64,7 @@ export function auditRole(db, actor, target, action) {
 }
 export function rosterRows(db, includeInactive = false) {
   return db.prepare(`SELECT id,name,email,role,active,address,phone_home,phone_work,phone_cell FROM members
-    ${includeInactive ? "" : "WHERE active=1"} ORDER BY active DESC,name COLLATE NOCASE,email`).all()
+    WHERE id NOT IN (SELECT member_id FROM guest_accounts)${includeInactive ? "" : " AND active=1"} ORDER BY active DESC,name COLLATE NOCASE,email`).all()
     .filter(row => !wildcardType(row.name))
     .map(row => ({ id: row.id, name: row.name, email: row.email, role: row.role, active: row.active,
       address: row.address ?? "", homePhone: row.phone_home ?? "", workPhone: row.phone_work ?? "", cellPhone: row.phone_cell ?? "" }));

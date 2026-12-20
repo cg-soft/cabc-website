@@ -13,10 +13,10 @@ import { seedSlides } from "./slides.mjs";
 process.umask(0o077);
 const command = process.argv[2];
 const dryRun = command === "merge-member" && process.argv[3] === "--dry-run";
-if (!["init", "preview", "reset-password", "promote", "demote", "merge-member", "login-history", "never-logged-in", "pair-report", "install-slides", "install-cards"].includes(command) ||
+if (!["init", "preview", "reset-password", "promote", "demote", "merge-member", "login-history", "never-logged-in", "pair-report", "install-slides", "install-cards", "install-guests"].includes(command) ||
     (command === "merge-member" && process.argv.length !== (dryRun ? 4 : 3)) ||
     (command === "login-history" && (process.argv.length > 4 || (process.argv[3] !== undefined && !/^[1-9]\d{0,4}$/.test(process.argv[3]))))) {
-  console.error("Usage: node manage.mjs init | preview | reset-password | promote | demote | merge-member [--dry-run] | login-history [days] | never-logged-in | install-slides [public-directory] | install-cards | pair-report [--played]");
+  console.error("Usage: node manage.mjs init | preview | reset-password | promote | demote | merge-member [--dry-run] | login-history [days] | never-logged-in | install-slides [public-directory] | install-cards | install-guests | pair-report [--played]");
   process.exit(1);
 }
 let db;
@@ -26,7 +26,7 @@ try {
     if (!process.env.DB_PATH || !path.isAbsolute(process.env.DB_PATH))
       throw new Error("Set DB_PATH to the absolute path of the existing database or a test copy.");
   }
-  db = openDatabase(undefined, ["init", "preview", "install-slides", "install-cards"].includes(command));
+  db = openDatabase(undefined, ["init", "preview", "install-slides", "install-cards", "install-guests"].includes(command));
   if ((command === "init" || command === "preview") && existsSync(path.resolve("public/slides/cabc-65.webp"))) seedSlides(db, path.resolve("public/slides"));
   if (command === "pair-report") {
     if (process.argv.length > 4 || (process.argv[3] && process.argv[3] !== "--played")) throw new Error("Usage: node manage.mjs pair-report [--played]");
@@ -40,6 +40,9 @@ try {
   } else if (command === "install-cards") {
     // Adds the convention card tables to an existing database (nothing else changes).
     console.log("Convention card tables are in place.");
+  } else if (command === "install-guests") {
+    // Adds the guest account tables to an existing database (nothing else changes).
+    console.log("Guest account tables are in place.");
   } else if (command === "never-logged-in") {
     console.log(describeNeverLoggedIn(neverLoggedIn(db)));
   } else if (command === "login-history") {

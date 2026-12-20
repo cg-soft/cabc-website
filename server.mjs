@@ -8,6 +8,7 @@ import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { createCardHandler } from "./convention-cards.mjs";
 import { createSlideHandler } from "./slides.mjs";
+import { previewGuest, isGuest, inviteGuest, resendInvite, listGuests, guestDates, inviteInfo, acceptInvite, promoteGuest } from "./guests.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
@@ -84,12 +85,12 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     const token = randomBytes(32).toString("hex");
     db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hashToken(token), member.id,
       Date.now() + (remembered ? REMEMBER_SECONDS * 1000 : 12 * 3600000));
-    return { token, member: { id: member.id, name: member.name, role: member.role } };
+    return { token, member: { id: member.id, name: member.name, role: isGuest(db, member.id) ? "guest" : member.role } };
   }
   function auth(req) {
     const token = requestToken(req);
     if (!/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, "Please sign in again.");
-    const user = db.prepare("SELECT m.id,m.name,m.role FROM members m JOIN sessions s ON s.member_id=m.id WHERE s.hash=? AND s.expires>? AND m.active=1")
+    const user = db.prepare("SELECT m.id,m.name,CASE WHEN EXISTS(SELECT 1 FROM guest_accounts g WHERE g.member_id=m.id) THEN 'guest' ELSE m.role END AS role FROM members m JOIN sessions s ON s.member_id=m.id WHERE s.hash=? AND s.expires>? AND m.active=1")
       .get(hashToken(token), Date.now());
     if (!user) throw new HttpError(401, "Your session has expired. Please sign in again.");
     if (wildcardType(user.name)) throw new HttpError(401, "This placeholder account cannot sign in.");
@@ -109,6 +110,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     }
     return user;
   }
+  // Guests may use only these requests: see and cancel their own dates, keep their profile, and sign out.
+  const GUEST_REQUESTS = new Set(["GET /api/session", "GET /api/guest/dates", "GET /api/profile", "PATCH /api/profile", "GET /api/email/preferences", "PATCH /api/email/preferences", "POST /api/password", "POST /api/logout"]);
+  const guestMayUse = (method, route) => GUEST_REQUESTS.has(`${method} ${route}`) || (method === "DELETE" && /^\/api\/games\/\d+\/entry$/.test(route));
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
   const handleSlides = createSlideHandler({ db, authenticate: auth });
@@ -306,7 +310,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     { methods: ["POST"], path: "/api/preview", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
       if (!preview) throw new HttpError(404, "Not found.");
       limit(req);
-      const email = body.role === "admin" ? "admin@preview.invalid" : "member@preview.invalid";
+      const email = body.role === "admin" ? "admin@preview.invalid" : body.role === "guest" ? "guest@preview.invalid" : "member@preview.invalid";
+      if (body.role === "guest") transaction(db, () => previewGuest(db, today()));
       return reply(200, transaction(db, () => session(db.prepare("SELECT * FROM members WHERE email=?").get(email))));
     } },
     { methods: ["POST"], path: "/api/email/opt-out", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
@@ -351,6 +356,34 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       });
       return reply(200, result);
     } },
+    // Guest accounts: members invite them by email; the emailed link opens the registration page.
+    { methods: ["GET"], path: "/api/guests", run: async ({ user, reply }) => reply(200, { guests: listGuests(db, user, today()) }) },
+    { methods: ["POST"], path: "/api/guests", run: async ({ req, body, user, reply }) => {
+      return reply(200, inviteGuest(db, { actor: user, body, today: today(), guestsAllowed }));
+    } },
+    { methods: ["POST"], path: /^\/api\/guests\/(\d+)\/resend$/, run: async ({ match, user, reply }) => reply(200, resendInvite(db, { actor: user, guestId: Number(match[1]) })) },
+    { methods: ["POST"], path: /^\/api\/guests\/(\d+)\/promote$/, run: async ({ body, match, user, reply }) => {
+      admin(user);
+      if (body.confirm !== true) throw new HttpError(400, "Confirm making this guest a member.");
+      return reply(200, promoteGuest(db, user, Number(match[1])));
+    } },
+    { methods: ["GET"], path: "/api/guest/dates", run: async ({ user, reply }) => reply(200, { dates: guestDates(db, user.id, today()) }) },
+    { methods: ["GET"], path: "/api/guest-invite", public: true, run: async ({ req, url, reply }) => {
+      limit(req);
+      return reply(200, inviteInfo(db, url.searchParams.get("token") || ""));
+    } },
+    { methods: ["POST"], path: "/api/guest-invite", public: true, run: async ({ req, res, body, reply }) => {
+      limit(req);
+      const member = acceptInvite(db, body);
+      const result = transaction(db, () => {
+        const old = cookieToken(req);
+        if (old) db.prepare("DELETE FROM sessions WHERE hash=?").run(hashToken(old));
+        db.prepare("INSERT INTO login_history(created_at,member_id,member_name,member_email,remembered) VALUES(?,?,?,?,0)").run(new Date().toISOString(), member.id, member.name, member.email);
+        return session(member, false);
+      });
+      if (!preview) res.setHeader("Set-Cookie", cookieHeader(""));
+      return reply(200, { ...result, remembered: false });
+    } },
     { methods: ["GET"], path: "/api/roster", run: async ({ req, res, url, route, body, user, reply, match }) => {
       // Any signed-in member may read the active roster; inactive members are administrator-only.
       return reply(200, { members: rosterRows(db, user.role === "admin" && url.searchParams.get("inactive") === "1"), generatedAt: new Date().toISOString(), printedBy: user.name });
@@ -364,7 +397,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     } },
     { methods: ["GET"], path: "/api/members/manage", run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);
-      return reply(200, { members: db.prepare("SELECT id,name,email,role,active FROM members ORDER BY active DESC,name,email").all() });
+      return reply(200, { members: db.prepare("SELECT m.id,m.name,m.email,CASE WHEN g.member_id IS NOT NULL THEN 'guest' ELSE m.role END AS role,m.active,g.activated_at IS NULL AND g.member_id IS NOT NULL AS pending FROM members m LEFT JOIN guest_accounts g ON g.member_id=m.id ORDER BY m.active DESC,m.name,m.email").all()
+        .map(row => ({ ...row, pending: !!row.pending })) });
     } },
     { methods: ["POST"], path: /^\/api\/members\/(\d+)\/password$/, run: async ({ req, res, url, route, body, user, reply, match }) => {
       admin(user);
@@ -415,6 +449,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         const target = db.prepare("SELECT id,name,email,role,active FROM members WHERE id=?").get(id);
         if (!target) throw new HttpError(404, "Member not found.");
         if (wildcardType(target.name)) throw new HttpError(400, "Choose a real member, not a placeholder account.");
+        if (isGuest(db, id)) throw new HttpError(409, "This account is a guest. Make the guest a member first.");
         if (target.active !== 1) throw new HttpError(409, "This account is inactive. Role changes apply to active members only.");
         if (target.role === body.role) return { ok: true, unchanged: true, name: target.name, role: target.role };
         if (body.role === "member") {
@@ -566,7 +601,8 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const entries = month ? db.prepare(`SELECT e.game_id,e.member_id,e.partner_id,m.name FROM entries e JOIN members m ON m.id=e.member_id JOIN games g ON g.id=e.game_id WHERE g.date LIKE ?${notWildcardOwned} ORDER BY m.name`)
         .all(`${month}-%`, ...wildcardIdList) : [];
       // Only names and IDs needed for partnership selection, never member emails.
-      const members = db.prepare("SELECT id,name,active FROM members ORDER BY name").all();
+      const members = db.prepare("SELECT m.id,m.name,m.active,EXISTS(SELECT 1 FROM guest_accounts g WHERE g.member_id=m.id) AS guest FROM members m ORDER BY m.name").all()
+        .map(({ guest, ...row }) => guest ? { ...row, guest: true } : row);
       // Placeholder schedules cover every upcoming month, not just the displayed one.
       const wildcards = wildcardRows.map(row => ({
         id: row.id, name: row.name, type: wildcardType(row.name),
@@ -850,7 +886,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       const route = url.pathname;
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
-        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/cards-page.mjs": "cards-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
+        const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/cards-page.mjs": "cards-page.mjs", "/guests-page.mjs": "guests-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
           "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",
@@ -875,12 +911,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         await handleSlides(req, res, url, reply);
         return;
       }
-      if (route === "/api/convention-cards" || /^\/api\/convention-cards\/\d+(\/editors)?$/.test(route)) {
+      if (route === "/api/convention-cards" || route === "/api/convention-cards/partners" || /^\/api\/convention-cards\/\d+(\/editors)?$/.test(route)) {
         await handleCards(req, res, url, reply);
         return;
       }
       if (route === "/api/documents" || /^\/api\/documents\/\d+(\/file)?$/.test(route)) {
         const actor = auth(req);
+        if (actor.role === "guest") throw new HttpError(403, "Guests can see only the dates they are invited to.");
         await handleDocuments(req, res, url, actor, reply);
         return;
       }
@@ -902,6 +939,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       // Anything but a public route needs a signed-in member first, even if the route is unknown.
       const user = found?.public ? null : auth(req);
       if (!found) throw new HttpError(404, "Not found.");
+      if (user?.role === "guest" && !guestMayUse(req.method, route)) throw new HttpError(403, "Guests can see only the dates they are invited to.");
       return await found.run({ req, res, url, route, body, user, reply, match });
     } catch (error) {
       if (error.status === 401 && cookieAuth(req) &&

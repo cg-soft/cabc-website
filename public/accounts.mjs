@@ -8,7 +8,8 @@ export function createAccounts(host) {
       `<main class="profile-page members-page"><div class="profile-heading"><p class="eyebrow">Administrators</p><h1>Accounts</h1></div>
       <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
       <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section>
-      <section class="profile-section"><h2>Administrator access</h2><p class="small-note">Make a member an administrator, or remove that access. You cannot remove your own, and the last administrator always stays.</p>${button("Change administrator access", "change-role", "primary")}</section></main>`;
+      <section class="profile-section"><h2>Administrator access</h2><p class="small-note">Make a member an administrator, or remove that access. You cannot remove your own, and the last administrator always stays.</p>${button("Change administrator access", "change-role", "primary")}</section>
+      <section class="profile-section"><h2>Guests</h2><p class="small-note">Members invite guests from Invite a guest. Make a registered guest a full member here.</p>${button("Make guest a member", "make-member", "primary")}</section></main>`;
     void loadViewWildcards();
   }
   function addMember() {
@@ -31,13 +32,33 @@ export function createAccounts(host) {
     const userId = state.user?.id;
     const result = await api("/members/manage");
     if (state.user?.id !== userId) return;
-    const people = result.members.filter(member => member.active && !/^-.*-$/.test(member.name));
+    const people = result.members.filter(member => member.active && member.role !== "guest" && !/^-.*-$/.test(member.name));
     openDialog("Administrator access", `<p>Select a member to review before making any change.</p>
       <form id="role-select-form"><label>Member<select name="memberId" aria-label="Member" required><option value="">Choose a member</option>${people.map(member => {
         const mine = member.id === userId;
         return `<option value="${member.id}" data-role="${member.role}" ${mine ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${member.role === "admin" ? " (administrator)" : ""}${mine ? " (you)" : ""}</option>`;
       }).join("")}</select></label><p class="small-note">You cannot change your own access.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review change</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
     dialog.querySelector('[name="memberId"]').focus();
+  }
+  async function chooseGuest() {
+    const userId = state.user?.id;
+    const result = await api("/members/manage");
+    if (state.user?.id !== userId) return;
+    const guests = result.members.filter(member => member.active && member.role === "guest");
+    openDialog("Make guest a member", guests.length ? `<p>Select a registered guest. A guest who has not yet registered cannot be made a member.</p>
+      <form id="guest-select-form"><label>Guest<select name="memberId" aria-label="Guest" required><option value="">Choose a guest</option>${guests.map(member =>
+        `<option value="${member.id}" ${member.pending ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${member.pending ? " (not registered yet)" : ""}</option>`).join("")}</select></label>
+      <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review change</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`
+      : `<p>There are no guests.</p>${button("Close", "close-dialog", "quiet wide")}`);
+    dialog.querySelector("select, button")?.focus();
+  }
+  function reviewGuest(form, fields) {
+    const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
+    if (!option || option.disabled) throw new Error("Choose a registered guest.");
+    const name = option.textContent.split(" · ")[0];
+    openDialog("Make guest a member", `<div class="deactivate-summary"><p><strong>${esc(name)}</strong></p></div>
+      <p>This guest becomes a full member: they can register for dates and appear in the roster. The change applies at once.</p>
+      <form id="guest-confirm-form" data-member="${esc(fields.memberId)}" data-name="${esc(name)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Make member</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
   }
   function reviewRole(form, fields) {
     const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
@@ -67,6 +88,11 @@ export function createAccounts(host) {
   async function submit(form, fields, submitButton) {
     if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
     if (form.id === "role-select-form") reviewRole(form, fields);
+    if (form.id === "guest-select-form") reviewGuest(form, fields);
+    if (form.id === "guest-confirm-form") {
+      await api(`/guests/${form.dataset.member}/promote`, "POST", { confirm: true });
+      dialog.close(); toast(`${form.dataset.name} is now a member.`);
+    }
     if (form.id === "role-confirm-form") {
       const result = await api(`/members/${form.dataset.member}/role`, "POST", { role: form.dataset.role, confirm: true });
       dialog.close();
@@ -96,5 +122,5 @@ export function createAccounts(host) {
     dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = false; });
     if (submitButton.isConnected) submitButton.textContent = "Deactivate member";
   }
-  return { render, addMember, chooseRole, chooseDeactivation, review, submit, settle };
+  return { render, addMember, chooseRole, chooseGuest, chooseDeactivation, review, submit, settle };
 }

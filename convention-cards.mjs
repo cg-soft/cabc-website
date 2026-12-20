@@ -82,17 +82,27 @@ export function createCardHandler({ db, authenticate }) {
     const match = /^\/api\/convention-cards\/(\d+)(\/editors)?$/.exec(route);
     const id = match ? Number(match[1]) : null;
     const user = authenticate(req);
+    // A guest can play a card with a member but cannot create cards or read other pairs' cards.
+    const guest = user.role === "guest";
+    if (req.method === "GET" && route === "/api/convention-cards/partners") {
+      // Everyone who can be chosen as the partner on a card, guests included.
+      const people = db.prepare("SELECT id,name FROM members WHERE active=1 AND id<>? ORDER BY name COLLATE NOCASE").all(user.id).filter(m => !wildcardType(m.name));
+      return reply(200, { members: people.map(m => ({ id: m.id, name: m.name })) });
+    }
     if (req.method === "GET" && route === "/api/convention-cards") {
       const rows = db.prepare("SELECT c.id FROM convention_cards c ORDER BY c.updated_at DESC,c.id DESC").all();
-      return reply(200, { cards: rows.map(r => present(row(r.id), user, false)) });
+      const cards = rows.map(r => present(row(r.id), user, false));
+      return reply(200, { cards: guest ? cards.filter(card => card.role === "editor") : cards });
     }
     if (req.method === "GET" && match && !match[2]) {
       const card = row(id);
       if (!card) throw new HttpError(404, "Convention card not found.");
+      if (guest && roleOf(card, user) !== "editor") throw new HttpError(404, "Convention card not found.");
       return reply(200, { card: present(card, user, true) });
     }
     if (req.method === "POST" && route === "/api/convention-cards") {
       const body = await readJson(req);
+      if (guest) throw new HttpError(403, "Guests cannot create convention cards.");
       const created = transaction(db, () => {
         const actor = authenticate(req);
         const editors = people(body.editorIds, actor.id) ?? [];

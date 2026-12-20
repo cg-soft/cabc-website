@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+a71d0d1ff659";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+9c676d7766a2";
+  const FRONTEND_VERSION = "1.0.1+d16f7e2542d8";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+68965a7e88f9";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-19", "Members can invite a guest by email; guests see only their dates and can cancel them."],
     ["2026-12-18", "About now has a Credits section listing the third-party software and fonts we use."],
     ["2026-12-18", "New Convention cards view: each pair can share and edit a card, linked from the dance card."],
     ["2026-12-17", "Standby and Director views: click several dates to sign up or assign them all at once."],
@@ -109,8 +110,9 @@
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
+    if (state.user?.role === "guest") return [option("calendar", "My dates"), option("cards", "Convention cards"), option("profile", "Profile"), option("about", "About")].join("");
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("cards", "Convention cards"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
+      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -119,7 +121,7 @@
   }
   // Pages other than the calendar learn the shared schedules in the background.
   async function loadViewWildcards() {
-    if (state.calendar || state.viewWildcards) return;
+    if (state.calendar || state.viewWildcards || state.user?.role === "guest") return;
     const identity = sessionIdentity();
     try {
       const result = await api("/calendar");
@@ -154,11 +156,11 @@
       return;
     }
     if (state.actingMemberId !== null && !state.calendar.members.some(member =>
-      member.id === state.actingMemberId && member.active !== 0 && !wildcardById(member.id))) {
+      member.id === state.actingMemberId && member.active !== 0 && !member.guest && !wildcardById(member.id))) {
       state.actingMemberId = null;
       toast("That member is no longer available. Scheduling has returned to Myself.");
     }
-    const members = state.calendar.members.filter(member => member.active !== 0 && member.id !== state.user.id && !wildcardById(member.id));
+    const members = state.calendar.members.filter(member => member.active !== 0 && !member.guest && member.id !== state.user.id && !wildcardById(member.id));
     const selected = schedulingMember();
     container.innerHTML = `<label class="acting-identity"><span>Acting for</span><select data-acting="member" aria-label="Acting for">
       <option value="">Myself (${esc(state.user.name)})</option>${members.map(member => `<option value="${member.id}"${member.id === state.actingMemberId ? " selected" : ""}>${esc(member.name)} · #${member.id}</option>`).join("")}
@@ -221,6 +223,10 @@
     else if (screen === "home") renderHome();
     else if (screen === "about") renderAbout();
     else if (screen === "help") renderHelp();
+    else if (screen.startsWith("welcome/")) void renderGuestPage("renderWelcome", screen.slice(8));
+    else if (state.user?.role === "guest" && !/^(calendar|cards|cards\/\d+|profile|about|help)$/.test(screen)) { location.hash = "#calendar"; return; }
+    else if (screen === "calendar" && state.user?.role === "guest") void renderGuestPage("renderDates");
+    else if (screen === "guests" && state.user) void renderGuestPage("renderInvite");
     else if (screen === "calendar" && state.user) renderCalendar();
     else if ((screen === "cards" || /^cards\/\d+$/.test(screen)) && state.user) void renderCards();
     else if (screen === "documents" && state.user) void renderDocuments();
@@ -443,7 +449,7 @@ San Francisco, CA 94132
         if (help && !state.config.rememberDevice)
           help.textContent = state.config.preview ? "Remembered sign-in is available on the live club site, not shared preview accounts." : "Remembered sign-in requires the updated server.";
       }
-      if (state.config.preview && container.isConnected) container.innerHTML = `<div class="preview-access"><p>Private preview · sample members & dates</p><div>${button("Try member view", "preview-member", "text-button")}${button("Try administrator view", "preview-admin", "text-button")}</div></div>`;
+      if (state.config.preview && container.isConnected) container.innerHTML = `<div class="preview-access"><p>Private preview · sample members & dates</p><div>${button("Try member view", "preview-member", "text-button")}${button("Try administrator view", "preview-admin", "text-button")}${button("Try guest view", "preview-guest", "text-button")}</div></div>`;
     } catch { if (container.isConnected) container.innerHTML = '<p class="form-error" role="alert">The service is unavailable. Please try again later.</p>'; }
   }
   // The calendar screen and its schedule panels live in calendar.mjs and panels.mjs and are loaded with the calendar.
@@ -700,7 +706,7 @@ San Francisco, CA 94132
       dialog.close(); return;
     },
     "preview": async (control, action) => {
-      control.disabled = true; await enter(await api("/preview", "POST", { role: action === "preview-admin" ? "admin" : "member" })); return;
+      control.disabled = true; await enter(await api("/preview", "POST", { role: action === "preview-admin" ? "admin" : action === "preview-guest" ? "guest" : "member" })); return;
     },
     "logout": async (control, action) => {
       await api("/logout", "POST", {});
@@ -773,6 +779,7 @@ San Francisco, CA 94132
       catch (error) { control.disabled = false; toast(error.message || "The About text could not be reset."); }
     },
     "add-member": async () => accountsAction(accounts => accounts.addMember()),
+    "make-member": async control => { control.disabled = true; try { await accountsAction(accounts => accounts.chooseGuest()); } finally { if (control.isConnected) control.disabled = false; } },
     "change-role": async control => { control.disabled = true; try { await accountsAction(accounts => accounts.chooseRole()); } finally { if (control.isConnected) control.disabled = false; } },
     "deactivate-member": async control => { control.disabled = true; await accountsAction(accounts => accounts.chooseDeactivation()); },
     "acting-reset": async (control, action) => {
@@ -914,7 +921,7 @@ San Francisco, CA 94132
         location.hash = "#email-opted-out";
         return;
       }
-      if (["member-form", "role-select-form", "role-confirm-form", "deactivate-select-form", "deactivate-confirm-form"].includes(form.id)) { await accountsScreen.submit(form, fields, submit); return; }
+      if (["member-form", "role-select-form", "role-confirm-form", "guest-select-form", "guest-confirm-form", "deactivate-select-form", "deactivate-confirm-form"].includes(form.id)) { await accountsScreen.submit(form, fields, submit); return; }
       if (form.id.startsWith("profile-")) { await profileScreen.submit(form, fields, submit); return; }
       if (form.id === "register-form") {
         if (!fields.partner && state.calendar.entries.some(e => e.game_id === Number(form.dataset.game) && e.member_id === schedulingMember().id))
@@ -1051,6 +1058,18 @@ San Francisco, CA 94132
   // The Add member and Deactivate buttons on the Accounts page.
   async function accountsAction(run) {
     try { run(await loadAccounts()); } catch { toast("Accounts could not be loaded. Reload the page and try again."); }
+  }
+  // The guest pages (inviting, registering, a guest's own dates) live in guests-page.mjs and are loaded when first needed.
+  let guestsScreen = null;
+  async function renderGuestPage(name, argument) {
+    const identity = sessionIdentity(), hash = location.hash;
+    try {
+      guestsScreen ||= (await importModule("guests-page.mjs")).createGuests({ state, app, api, esc, button, header, viewControl, loadViewWildcards, toast, enter });
+    } catch {
+      if (location.hash === hash) app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">This page could not be loaded. Reload the page and try again.</p></main>';
+      return;
+    }
+    if (sessionIdentity() === identity && location.hash === hash) void guestsScreen[name](argument);
   }
   // The Convention cards pages live in cards-page.mjs and are loaded the first time they are opened.
   let cardsScreen = null;

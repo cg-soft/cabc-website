@@ -61,7 +61,7 @@ export function createPanels(host) {
         ? `<p class="small-note">${acting ? esc(member.name) + " is" : "You are"} already registered for this date with a partner. Cancel that registration on the Calendar first, then sign up for standby.</p>`
         : `<button type="button" class="primary wide" data-action="duty-add" ${attrs(member.id)}>${acting ? `Put ${esc(member.name)} on standby` : "Put me on standby"}</button>`;
       if (admin) {
-        const options = state.calendar.members.filter(m => m.active !== 0 && !wildcardById(m.id) && !busy(m.id));
+        const options = state.calendar.members.filter(m => m.active !== 0 && !m.guest && !wildcardById(m.id) && !busy(m.id));
         controls += `<form class="duty-assign" data-duty-form data-game="${game.id}" data-duty="${wildcard.id}"><label>Assign ${name === "director" ? "a director" : "someone to standby"}<select name="memberId" aria-label="Member to assign as ${name}"><option value="">Choose a member</option>${options.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label><button type="button" class="quiet wide" data-action="duty-assign" data-game="${game.id}" data-duty="${wildcard.id}">Assign ${name}</button></form>`;
       } else if (wildcard.type === "director") controls += '<p class="small-note">Only administrators assign directors.</p>';
     }
@@ -73,7 +73,7 @@ export function createPanels(host) {
     const wildcard = wildcardById(state.view), name = dutyName(wildcard), director = name === "director";
     const admin = state.user.role === "admin", member = schedulingMember();
     const dates = [...(state.pane.dates || [])].sort();
-    const options = state.calendar.members.filter(m => m.active !== 0 && !wildcardById(m.id));
+    const options = state.calendar.members.filter(m => m.active !== 0 && !m.guest && !wildcardById(m.id));
     const picker = admin ? `<label>For<select name="memberId" aria-label="Member"><option value="${member.id}">${esc(member.name)}${member.id === state.user.id ? " (you)" : ""}</option>${options.filter(m => m.id !== member.id).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label>` : "";
     const replace = director ? '<label class="remember-device"><input type="checkbox" name="replace"><span>Replace a director already assigned</span></label>' : "";
     const add = director ? "Assign as director" : admin ? "Sign up for standby" : "Sign me up for standby";
@@ -108,7 +108,7 @@ export function createPanels(host) {
       const busy = new Map();
       for (const row of state.calendar.upcomingEntries) { if (!busy.has(row.memberId)) busy.set(row.memberId, new Set()); busy.get(row.memberId).add(row.gameId); }
       const shared = other => items.filter(game => !busy.get(other.id)?.has(game.gameId));
-      const options = state.calendar.members.filter(m => m.active !== 0 && m.id !== member.id && !wildcardById(m.id))
+      const options = state.calendar.members.filter(m => m.active !== 0 && !m.guest && m.id !== member.id && !wildcardById(m.id))
         .map(m => ({ member: m, count: shared(m).length })).filter(o => o.count > 0)
         .sort((a, b) => b.count - a.count || a.member.name.localeCompare(b.member.name));
       if (!options.some(o => o.member.id === state.openPartnerId)) state.openPartnerId = null;

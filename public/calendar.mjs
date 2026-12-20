@@ -120,7 +120,7 @@ export function createCalendar(host) {
     const directors = list.filter(e => partnerWildcardType(e.partner_id) === "director");
     const name = id => members.find(m => m.id === id)?.name || "Member";
     const acting = actingForMember();
-    const available = members.filter(m => m.active !== 0 && m.id !== schedulingMember().id &&
+    const available = members.filter(m => m.active !== 0 && !m.guest && m.id !== schedulingMember().id &&
       (state.user.role === "admin" || partnerWildcardType(m.id) !== "director") &&
       (game.guests_allowed !== false || acting || partnerWildcardType(m.id) !== "guest") &&
       (wildcardById(m.id) || !list.find(e => e.member_id === m.id)?.partner_id));

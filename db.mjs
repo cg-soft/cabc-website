@@ -84,7 +84,9 @@ const REQUIRED_COLUMNS = {
   profile_audit: ["id", "actor_id", "target_id", "action", "detail"],
   slides: ["id", "position", "caption", "alt", "contain", "active", "image", "image_type", "portrait", "portrait_type", "revision"],
   convention_cards: ["id", "owner_id", "name", "card_data", "version"],
-  convention_card_editors: ["card_id", "member_id"]
+  convention_card_editors: ["card_id", "member_id"],
+  guest_accounts: ["member_id", "invited_by", "created_at", "activated_at"],
+  guest_invites: ["token_hash", "member_id", "invited_by", "expires_at", "used_at"]
 };
 const REQUIRED_TRIGGERS = ["dissolve_team_before_entry_delete", "dissolve_team_before_partner_change", "inactive_session_insert",
   "inactive_session_update", "inactive_entry_insert", "inactive_entry_update", "revoke_inactive_sessions",
