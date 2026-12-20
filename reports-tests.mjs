@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { reportDays } from "./reports.mjs";
+import { startServer, baseUrl, loginWith, cleanup } from "./test-helpers.mjs";
 
 test("administrator reports", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-reports-"));
@@ -28,14 +27,13 @@ test("administrator reports", async t => {
       db.prepare("INSERT INTO games(id,date,time) VALUES(?,?,'11:30')").run(id, date);
       db.prepare("INSERT INTO entries VALUES(?,?,?),(?,?,?)").run(id, a, b, id, b, a);
     }
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const req = async (route, token) => {
       const response = await fetch(`${base}${route}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       return { status: response.status, body: await response.json() };
     };
-    const login = async email => (await (await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token;
+    const login = loginWith(base, password);
     const admin = await login("admin@example.test"), member = await login("a@example.test");
 
     await t.test("only administrators can read reports", async () => {
@@ -87,5 +85,5 @@ test("administrator reports", async t => {
       assert.match(out, /QA B <b@example\.test>/);
       assert.doesNotMatch(out, /QA Gone|Guest/);
     });
-  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await cleanup({ server, db, directory }); }
 });

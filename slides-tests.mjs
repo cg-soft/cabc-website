@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { seedSlides, imageType, MAX_SLIDES } from "./slides.mjs";
+import { startServer, baseUrl, loginWith, cleanup } from "./test-helpers.mjs";
 
 const webp = (size = 40) => Buffer.concat([Buffer.from("RIFF"), Buffer.from([size, 0, 0, 0]), Buffer.from("WEBPVP8 "), Buffer.alloc(size)]);
 const jpeg = () => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]);
@@ -22,10 +21,9 @@ test("homepage slideshow", async t => {
     addMember(db, { name: "QA Admin", email: "admin@example.test", password }, "admin");
     addMember(db, { name: "QA Member", email: "member@example.test", password });
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const login = async email => (await (await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token;
+    server = await startServer(db);
+    const base = baseUrl(server);
+    const login = loginWith(base, password);
     const admin = await login("admin@example.test"), member = await login("member@example.test");
     const call = async (method, route, token, body) => {
       const r = await fetch(`${base}/api${route}`, { method, headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
@@ -102,7 +100,7 @@ test("homepage slideshow", async t => {
       assert.equal((await add()).status, 409);
     });
   } finally {
-    await new Promise(r => server ? server.close(r) : r()); db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });
 

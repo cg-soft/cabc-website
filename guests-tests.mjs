@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { processQueue } from "./notifications.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("guest accounts", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-guests-"));
@@ -21,9 +20,8 @@ test("guest accounts", async t => {
     for (const [id, date] of [[1, "2026-10-20"], [2, "2026-10-26"], [3, "2026-10-27"], [4, "2026-10-28"]]) db.prepare("INSERT INTO games(id,date,time) VALUES(?,?,'11:30')").run(id, date);
     db.prepare("INSERT INTO metadata VALUES('no-guests:3','1')").run();
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const call = async (method, route, token, body) => {
       const r = await fetch(`${base}/api${route}`, { method, headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
       return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -120,5 +118,5 @@ test("guest accounts", async t => {
       db.prepare("UPDATE guest_invites SET expires_at=0").run();
       assert.equal((await call("GET", `/guest-invite?token=${tokenFor("v0@example.test")}`)).status >= 400, true);
     });
-  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await cleanup({ server, db, directory }); }
 });

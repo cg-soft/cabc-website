@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import * as panelsModule from "./public/panels.mjs";
 import * as calendarModule from "./public/calendar.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 function browserModel() {
   const handlers = {};
@@ -134,9 +133,8 @@ test("administrator scheduling on behalf of a member", async t => {
     db.prepare("UPDATE members SET active=0 WHERE id=?").run(inactiveId);
     const guest = add("-Guest-"), standby = add("-Standby-"), unavailable = add("-Unavailable-");
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     async function req(route, method = "GET", body, token) {
       const response = await fetch(base + route, {
         method, headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -329,7 +327,6 @@ test("administrator scheduling on behalf of a member", async t => {
       assert.equal(snapshot(), before);
     });
   } finally {
-    if (server) { server.close(); await once(server, "close"); }
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

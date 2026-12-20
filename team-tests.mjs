@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
-import { DatabaseSync, backup } from "node:sqlite";
-import { once } from "node:events";
-import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { backup } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openDatabase, addMember, ROOT, hashToken } from "./db.mjs";
+import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
+import { startServer, baseUrl } from "./test-helpers.mjs";
 
 test("immediate formation of four-person teams", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-teams-"));
@@ -21,9 +20,8 @@ test("immediate formation of four-person teams", async t => {
     for (let i = 0; i < 9; i++) ids.push(addMember(db, {
       name: `Player ${i}`, email: `player${i}@example.test`, password
     }, i === 8 ? "admin" : "member"));
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const req = async (route, method = "GET", body, token) => {
       const res = await fetch(base + "/api" + route, { method, headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),

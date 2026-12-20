@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("private calendar subscription link", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-feed-"));
@@ -22,9 +21,8 @@ test("private calendar subscription link", async t => {
     game.run(1, "2026-09-01", "Too old"); game.run(2, "2026-10-05", "Recent past"); game.run(3, "2026-10-30", "Upcoming"); game.run(4, "2026-10-31", "Away");
     const entry = db.prepare("INSERT INTO entries VALUES(?,?,?)");
     entry.run(1, a, b); entry.run(2, a, b); entry.run(3, a, b); entry.run(3, b, a); entry.run(4, a, unavailable);
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const call = async (route, method = "GET", token, body) => {
       const response = await fetch(base + route, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
       const type = response.headers.get("content-type") || "";
@@ -96,5 +94,5 @@ test("private calendar subscription link", async t => {
       assert.equal((await call(link)).status, 404);
       assert.ok(adminToken && admin);
     });
-  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await cleanup({ server, db, directory }); }
 });

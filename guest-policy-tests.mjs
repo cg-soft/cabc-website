@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("games can exclude guests", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-guest-policy-"));
@@ -19,9 +18,8 @@ test("games can exclude guests", async t => {
     const b = addMember(db, { name: "QA B", email: "b@example.test", password });
     const c = addMember(db, { name: "QA C", email: "c@example.test", password });
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const req = async (route, method = "GET", body, token) => {
       const response = await fetch(`${base}${route}`, { method,
         headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -83,7 +81,7 @@ test("games can exclude guests", async t => {
       assert.equal((await req(`/api/games/${made.body.id}/manage`, "DELETE", { revision: plan.revision, confirm: true }, admin)).status, 200);
       assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key LIKE 'no-guests:%'").get().n, 0);
     });
-  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await cleanup({ server, db, directory }); }
 });
 
 test("games can be marked Online, off by default", async t => {
@@ -94,9 +92,8 @@ test("games can be marked Online, off by default", async t => {
     const password = "Fictional-online-tests-12345";
     addMember(db, { name: "QA Admin", email: "admin@example.test", password }, "admin");
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db);
+    const base = baseUrl(server);
     const req = async (route, method = "GET", body, token) => {
       const response = await fetch(`${base}${route}`, { method,
         headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -124,5 +121,5 @@ test("games can be marked Online, off by default", async t => {
     const last = (await req(`/api/games/${online.id}/manage`, "GET", undefined, admin)).body;
     assert.equal((await req(`/api/games/${online.id}/manage`, "DELETE", { revision: last.revision, confirm: true }, admin)).status, 200);
     assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key LIKE 'online:%'").get().n, 0);
-  } finally { server?.close(); db?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await cleanup({ server, db, directory }); }
 });

@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, loginWith, cleanup } from "./test-helpers.mjs";
 
 test("administrator role changes", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-role-"));
@@ -19,10 +18,9 @@ test("administrator role changes", async t => {
     const gone = addMember(db, { name: "QA Gone", email: "gone@example.test", password });
     db.prepare("UPDATE members SET active=0 WHERE id=?").run(gone);
     db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const login = async email => (await (await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token;
+    server = await startServer(db);
+    const base = baseUrl(server);
+    const login = loginWith(base, password);
     const role = async (id, token, body) => {
       const r = await fetch(`${base}/api/members/${id}/role`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
       return { status: r.status, body: await r.json() };
@@ -68,6 +66,6 @@ test("administrator role changes", async t => {
       assert.equal(db.prepare("SELECT count(*) n FROM metadata WHERE key LIKE 'role-audit:%'").get().n, 3);
     });
   } finally {
-    await new Promise(r => server ? server.close(r) : r()); db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

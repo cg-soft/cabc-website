@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, loginWith, cleanup } from "./test-helpers.mjs";
 
 test("Standby and Director on several dates", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-duty-batch-"));
@@ -23,10 +22,9 @@ test("Standby and Director on several dates", async t => {
     const standby = id("-Standby-"), director = id("-Director-"), me = id("QA Member"), other = id("QA Other"), partner = id("QA Partner");
     const addGame = (date) => Number(db.prepare("INSERT INTO games(date,time,name,event_type) VALUES(?,'11:30','','pairs')").run(date).lastInsertRowid);
     const past = addGame("2026-10-20"), g1 = addGame("2026-10-26"), g2 = addGame("2026-11-02"), g3 = addGame("2026-11-09");
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const login = async email => (await (await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token;
+    server = await startServer(db);
+    const base = baseUrl(server);
+    const login = loginWith(base, password);
     const tokens = { admin: await login("admin@example.test"), member: await login("member@example.test") };
     const post = async (token, body) => {
       const r = await fetch(`${base}/api/duty-batch`, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
@@ -90,6 +88,6 @@ test("Standby and Director on several dates", async t => {
       assert.equal((await post(tokens.admin, { dutyId: standby, action: "add", gameIds: [g1], memberId: 999999 })).status, 409);
     });
   } finally {
-    await new Promise(r => server ? server.close(r) : r()); db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });
