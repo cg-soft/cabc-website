@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+95df8627d237";
+  const FRONTEND_VERSION = "1.0.1+e097bf6e94b9";
   const EXPECTED_BACKEND_VERSION = "1.0.1+45e08384c52f";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -1040,6 +1040,18 @@ San Francisco, CA 94132
   }
   // Page modules (print, roster, documents, profile, panels) are fetched on first use. The release stamp keeps a new release from being served from cache.
   const importModule = file => import(new URL(`./${file}?v=${FRONTEND_VERSION.split("+")[1]}`, document.baseURI).href);
+  // Every member screen is a module loaded the first time it is opened. showScreen loads it, then calls `call` (render by default)
+  // only if the same person is still on the same page; if the module cannot be loaded it shows `failure` instead.
+  async function showScreen({ load, when, failure, call = "render", args = [] }) {
+    const identity = sessionIdentity(), current = () => sessionIdentity() === identity && (typeof when === "string" ? location.hash === when : when.test(location.hash));
+    let screen;
+    try { screen = await load(); }
+    catch { if (current()) app.innerHTML = failure(); return; }
+    if (current()) void screen[call](...args);
+  }
+  const failureScreen = (text, mainClass, headerClass) => () => (headerClass
+    ? header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, headerClass) : "") +
+    `<main class="${mainClass}"><p class="form-error" role="alert">${text}</p></main>`;
   // The Accounts page lives in accounts.mjs and is loaded the first time an administrator uses it.
   let accountsScreen = null;
   const loadAccounts = async () => accountsScreen ||= (await importModule("accounts.mjs"))
@@ -1061,16 +1073,8 @@ San Francisco, CA 94132
   }
   // The guest pages (inviting, registering, a guest's own dates) live in guests-page.mjs and are loaded when first needed.
   let guestsScreen = null;
-  async function renderGuestPage(name, argument) {
-    const identity = sessionIdentity(), hash = location.hash;
-    try {
-      guestsScreen ||= (await importModule("guests-page.mjs")).createGuests({ state, app, api, esc, button, header, viewControl, loadViewWildcards, toast, enter });
-    } catch {
-      if (location.hash === hash) app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">This page could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === hash) void guestsScreen[name](argument);
-  }
+  const renderGuestPage = (name, argument) => showScreen({ when: location.hash, call: name, args: [argument], failure: failureScreen("This page could not be loaded. Reload the page and try again.", "profile-page members-page"),
+    load: async () => guestsScreen ||= (await importModule("guests-page.mjs")).createGuests({ state, app, api, esc, button, header, viewControl, loadViewWildcards, toast, enter }) });
   // The Convention cards pages live in cards-page.mjs and are loaded the first time they are opened.
   let cardsScreen = null;
   // A small "Card" link beside a pair whose convention card both partners can edit (the most recently changed one).
@@ -1083,61 +1087,20 @@ San Francisco, CA 94132
     try { state.cards = (await api("/convention-cards", "GET", undefined, "json", true)).cards; } catch { state.cards = state.cards || []; }
     if (state.user && location.hash === "#calendar" && state.calendar && document.querySelector("#calendar-content")) drawCalendar();
   }
-  async function renderCards() {
-    const identity = sessionIdentity();
-    try {
-      cardsScreen ||= (await importModule("cards-page.mjs")).createCards({ state, app, api, esc, button, header, viewControl, loadViewWildcards, loadCards, toast });
-    } catch {
-      if (sessionIdentity() === identity && /^#cards/.test(location.hash))
-        app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">Convention cards could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && /^#cards/.test(location.hash)) cardsScreen.render();
-  }
+  const renderCards = () => showScreen({ when: /^#cards/, failure: failureScreen("Convention cards could not be loaded. Reload the page and try again.", "profile-page members-page"),
+    load: async () => cardsScreen ||= (await importModule("cards-page.mjs")).createCards({ state, app, api, esc, button, header, viewControl, loadViewWildcards, loadCards, toast }) });
   // The Slideshow page (administrators) lives in slides-page.mjs and is loaded the first time it is opened.
   let slidesScreen = null;
-  async function renderSlideshow() {
-    const identity = sessionIdentity();
-    try {
-      slidesScreen ||= (await importModule("slides-page.mjs"))
-        .createSlides({ state, app, api, esc, button, header, viewControl, loadViewWildcards, dialog, openDialog, toast });
-    } catch {
-      if (sessionIdentity() === identity && location.hash === "#slideshow")
-        app.innerHTML = '<main class="profile-page members-page"><p class="form-error" role="alert">The slideshow page could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === "#slideshow") slidesScreen.render();
-  }
+  const renderSlideshow = () => showScreen({ when: "#slideshow", failure: failureScreen("The slideshow page could not be loaded. Reload the page and try again.", "profile-page members-page"),
+    load: async () => slidesScreen ||= (await importModule("slides-page.mjs")).createSlides({ state, app, api, esc, button, header, viewControl, loadViewWildcards, dialog, openDialog, toast }) });
   // The Reports page (administrators) lives in reports-page.mjs and is loaded the first time it is opened.
   let reportsScreen = null;
-  async function renderReports() {
-    const identity = sessionIdentity();
-    try {
-      reportsScreen ||= (await importModule("reports-page.mjs"))
-        .createReports({ state, app, api, esc, button, header, viewControl, loadViewWildcards });
-    } catch {
-      if (sessionIdentity() === identity && location.hash === "#reports")
-        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "members-header") +
-          '<main class="profile-page members-page"><p class="form-error" role="alert">Reports could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === "#reports") reportsScreen.render();
-  }
+  const renderReports = () => showScreen({ when: "#reports", failure: failureScreen("Reports could not be loaded. Reload the page and try again.", "profile-page members-page", "members-header"),
+    load: async () => reportsScreen ||= (await importModule("reports-page.mjs")).createReports({ state, app, api, esc, button, header, viewControl, loadViewWildcards }) });
   // The Profile page lives in profile-page.mjs and is loaded the first time it is opened.
   let profileScreen = null;
-  async function renderProfile() {
-    const identity = sessionIdentity();
-    try {
-      profileScreen ||= (await importModule("profile-page.mjs"))
-        .createProfile({ state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged });
-    } catch {
-      if (sessionIdentity() === identity && location.hash === "#profile")
-        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "profile-header") +
-          '<main class="profile-page"><p class="form-error" role="alert">Profile could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === "#profile") profileScreen.render();
-  }
+  const renderProfile = () => showScreen({ when: "#profile", failure: failureScreen("Profile could not be loaded. Reload the page and try again.", "profile-page", "profile-header"),
+    load: async () => profileScreen ||= (await importModule("profile-page.mjs")).createProfile({ state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged }) });
   // After members change their own password every device is signed out; return to the sign-in page.
   function passwordChanged() {
     clearIdentity();
@@ -1149,34 +1112,12 @@ San Francisco, CA 94132
     location.hash = "#login";
   }
   // The Documents page lives in documents.mjs and is loaded the first time it is opened.
-  async function renderDocuments() {
-    const identity = sessionIdentity();
-    try {
-      documentsScreen ||= (await importModule("documents.mjs"))
-        .createDocuments({ state, app, api, esc, button, header, viewControl, sessionIdentity, dateLabel, loadViewWildcards, dialog, openDialog, toast, route });
-    } catch {
-      if (sessionIdentity() === identity && location.hash === "#documents")
-        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "documents-header") +
-          '<main class="documents-page"><p class="form-error" role="alert">Documents could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === "#documents") documentsScreen.render();
-  }
+  const renderDocuments = () => showScreen({ when: "#documents", failure: failureScreen("Documents could not be loaded. Reload the page and try again.", "documents-page", "documents-header"),
+    load: async () => documentsScreen ||= (await importModule("documents.mjs")).createDocuments({ state, app, api, esc, button, header, viewControl, sessionIdentity, dateLabel, loadViewWildcards, dialog, openDialog, toast, route }) });
   // The Roster page lives in roster.mjs and is loaded the first time it is opened.
   let rosterScreen = null;
-  async function renderRoster() {
-    const identity = sessionIdentity();
-    try {
-      rosterScreen ||= (await importModule("roster.mjs"))
-        .createRoster({ state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, scrollToPane, loadViewWildcards });
-    } catch {
-      if (sessionIdentity() === identity && location.hash === "#roster")
-        app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-          '<main class="roster-page"><p class="form-error" role="alert">The roster could not be loaded. Reload the page and try again.</p></main>';
-      return;
-    }
-    if (sessionIdentity() === identity && location.hash === "#roster") rosterScreen.render();
-  }
+  const renderRoster = () => showScreen({ when: "#roster", failure: failureScreen("The roster could not be loaded. Reload the page and try again.", "roster-page", "roster-header"),
+    load: async () => rosterScreen ||= (await importModule("roster.mjs")).createRoster({ state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, scrollToPane, loadViewWildcards }) });
   window.addEventListener("pagehide", clearDocumentUrls);
   route();
 })();
