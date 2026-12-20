@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { DatabaseSync, backup } from "node:sqlite";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { backup } from "node:sqlite";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { ROOT, openDatabase, addMember, hashToken } from "./db.mjs";
 import { importMembers } from "./import-members.mjs";
 import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 function management(file, command, email) {
   return new Promise((resolve, reject) => {
@@ -53,8 +54,8 @@ test("safe administrator deactivation", async t => {
         db.prepare("INSERT INTO team_members VALUES(?,?,?)").run(game, ids[person], `team-${game}`);
     }
     put.run(3, ids[1], ids[2]); put.run(3, ids[2], ids[1]); put.run(4, ids[1], null);
-    server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}/api`;
+    server = await startServer(db, {});
+    const base = `${baseUrl(server)}/api`;
     const req = async (route, method = "GET", body, token) => {
       const response = await fetch(base + route, { method, headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -233,7 +234,6 @@ test("safe administrator deactivation", async t => {
       } finally { demo.closeAllConnections(); await new Promise(resolve => demo.close(resolve)); }
     });
   } finally {
-    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-    db?.close(); rmSync(dir, { recursive: true, force: true });
+    await cleanup({ server, db, directory: dir });
   }
 });

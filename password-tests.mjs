@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { openDatabase, addMember, passwordMatches, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("administrator-only member password resets", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-admin-password-"));
@@ -21,13 +20,11 @@ test("administrator-only member password resets", async t => {
   db.prepare("INSERT INTO entries VALUES(1,?,?)").run(ids.Member, ids.Admin);
   db.prepare("INSERT INTO entries VALUES(1,?,?)").run(ids.Admin, ids.Member);
   const entries = db.prepare("SELECT * FROM entries ORDER BY member_id").all();
-  const server = createApp({ db });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const server = await startServer(db, {});
   t.after(async () => {
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    db.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   });
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const base = `${baseUrl(server)}/api`;
   async function req(route, token, body, headers = {}) {
     const response = await fetch(base + route, { method: body === undefined ? "GET" : "POST",
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -162,8 +159,8 @@ test("signed-in password changes", async t => {
     db.prepare("INSERT INTO entries VALUES(1,?,?)").run(memberId, adminId);
     db.prepare("INSERT INTO entries VALUES(1,?,?)").run(adminId, memberId);
     const entriesBefore = db.prepare("SELECT * FROM entries ORDER BY member_id").all();
-    server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db, {});
+    const base = baseUrl(server);
     async function req(route, token, body, method = body ? "POST" : "GET") {
       const response = await fetch(base + route, { method, headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -277,7 +274,6 @@ test("signed-in password changes", async t => {
       assert.deepEqual(db.prepare("SELECT * FROM entries ORDER BY member_id").all(), entriesBefore);
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

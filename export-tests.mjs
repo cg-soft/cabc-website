@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const unfold = value => value.replace(/\r\n[ \t]/g, "");
 test("iCalendar formatting", async t => {
@@ -77,9 +77,8 @@ test("authenticated registered-games export", async t => {
     for (const id of [1, 2, 4]) entry.run(id, alice, null);
     entry.run(3, alice, bob); entry.run(3, bob, alice);
     entry.run(5, owner, null);
-    server = createApp({ db, preview: true, previewToday: "2026-03-07" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db, { preview: true, previewToday: "2026-03-07" });
+    const base = baseUrl(server);
     const login = async email => {
       const res = await fetch(base + "/api/login", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
@@ -165,8 +164,7 @@ test("authenticated registered-games export", async t => {
       assert.equal((await fetch(base + "/icalendar.mjs")).status, 404);
     });
   } finally {
-    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });
 

@@ -6,8 +6,8 @@ import path from "node:path";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import vm from "node:vm";
-import { createApp } from "./server.mjs";
 import { openDatabase, addMember, hashToken, ROOT } from "./db.mjs";
+import { startServer, baseUrl } from "./test-helpers.mjs";
 
 const password = "Fictional-Remember-Device-12345";
 const cookieName = "__Host-cabc_session";
@@ -23,9 +23,8 @@ async function fixture(t, preview = false) {
   if (preview) db.prepare("INSERT INTO metadata(key,value) VALUES('preview','1')").run();
   let server, base;
   async function start() {
-    server = createApp({ db, preview });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db, { preview });
+    base = baseUrl(server);
   }
   await start();
   async function stop() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

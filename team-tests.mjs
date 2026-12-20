@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { backup } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { startServer, baseUrl } from "./test-helpers.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("immediate formation of four-person teams", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-teams-"));
@@ -171,7 +171,6 @@ test("immediate formation of four-person teams", async t => {
       assert.equal(rows().length, 8);
     });
   } finally {
-    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

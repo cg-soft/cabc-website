@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { backup } from "node:sqlite";
 import { ROOT, openDatabase, addMember, passwordMatches, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 // Simulate TTY capability only in the child test process; feed answers after prompts.
 function run(filename, command, answers = [], interactive = true, onPrompt = () => {}, commandArgs = []) {
@@ -176,9 +175,8 @@ test("operator-only demotion command", async t => {
   const snapshot = () => Object.fromEntries(["members", "games", "entries", "team_members", "documents",
     "document_audit", "notification_preferences", "notification_outbox", "sessions"].map(table =>
     [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()]));
-  const server = createApp({ db });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const server = await startServer(db, {});
+  const base = `${baseUrl(server)}/api`;
   const request = (route, token, body, extra = {}) => fetch(base + route, {
     method: body === undefined ? "GET" : "POST",
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -186,8 +184,7 @@ test("operator-only demotion command", async t => {
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
   t.after(async () => {
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    db.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   });
   await t.test("noninteractive, missing, blank, placeholder and injected targets are unchanged", async () => {
     const before = snapshot();
@@ -344,9 +341,8 @@ test("operator promotion command", async t => {
     });
     await t.test("promotion survives database reopening and grants admin API access", async () => {
       db.close(); db = openDatabase(filename);
-      server = createApp({ db }); server.listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const base = `http://127.0.0.1:${server.address().port}`;
+      server = await startServer(db, {});
+      const base = baseUrl(server);
       const login = await fetch(base + "/api/login", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: "member@example.test", password })

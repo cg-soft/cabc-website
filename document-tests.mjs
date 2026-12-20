@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { Readable, PassThrough } from "node:stream";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { configuration, setup, runBackup, restoreCopy } from "./backup.mjs";
 import { MAX_DOCUMENT_BYTES, MAX_DOCUMENT_STORAGE, createDocumentHandler } from "./documents.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
 const password = "Document-fixture-password-2026";
@@ -19,8 +18,8 @@ async function fixture(t) {
   const ids = {};
   for (const [name, role] of [["Admin", "admin"], ["Member", "member"], ["Other Admin", "admin"]])
     ids[name] = addMember(db, { name, email: `${name.replaceAll(" ", "")}@example.test`, password }, role);
-  const server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const server = await startServer(db, {});
+  const base = `${baseUrl(server)}/api`;
   async function request(route, { token, cookie, csrf, body, bytes, metadata, method = "GET", headers = {} } = {}) {
     const response = await fetch(base + route, { method,
       headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -39,8 +38,7 @@ async function fixture(t) {
   const upload = (metadata = details, token = admin, bytes = pdf) =>
     request("/documents", { token, method: "POST", metadata, bytes });
   t.after(async () => {
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    db.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   });
   return { db, directory, filename, ids, request, admin, member, login, details, upload };
 }

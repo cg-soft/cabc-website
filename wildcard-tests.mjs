@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { once } from "node:events";
+import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { renderMail } from "./notifications.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("wildcard placeholder members", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-wildcard-"));
@@ -32,8 +31,8 @@ test("wildcard placeholder members", async t => {
     const gameId = date => db.prepare("SELECT id FROM games WHERE date=?").get(date).id;
     const pastId = gameId(past), g1 = gameId(g1Date), g2 = gameId(g2Date), g3 = gameId(g3Date);
 
-    server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}/api`;
+    server = await startServer(db, {});
+    const base = `${baseUrl(server)}/api`;
     const req = async (route, method = "GET", body, token) => {
       const response = await fetch(base + route, { method, headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -212,7 +211,6 @@ test("wildcard placeholder members", async t => {
       assert.equal(result.wildcards.find(w => w.id === guest).schedule.length, 0);
     });
   } finally {
-    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-    db?.close(); rmSync(dir, { recursive: true, force: true });
+    await cleanup({ server, db, directory: dir });
   }
 });

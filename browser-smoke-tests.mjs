@@ -4,11 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { createApp } from "./server.mjs";
 import { openDatabase } from "./db.mjs";
+import { startServer } from "./test-helpers.mjs";
 
 let chromium;
 try { ({ chromium } = await import("playwright")); } catch { /* optional */ }
@@ -30,8 +29,7 @@ test("browser smoke test: two-pane views, game editing, roster, sticky layout", 
   const adminId = db.prepare("SELECT id FROM members WHERE email='admin@preview.invalid'").get().id;
   for (const game of db.prepare("SELECT id FROM games WHERE date>? ORDER BY date LIMIT 2 OFFSET 3").all(TODAY))
     db.prepare("INSERT OR IGNORE INTO entries VALUES(?,?,NULL)").run(game.id, adminId);
-  const server = createApp({ db, preview: true, previewToday: TODAY });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const server = await startServer(db, { preview: true, previewToday: TODAY });
   const origin = `http://127.0.0.1:${server.address().port}/`;
   try {
     for (const width of [375, 1280]) {

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { startServer, baseUrl } from "./test-helpers.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("administrator game editing and deletion", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-game-management-"));
@@ -180,7 +180,6 @@ test("administrator game editing and deletion", async t => {
       assert.equal(db.prepare("SELECT count(*) AS n FROM games WHERE date<'2026-10-24'").get().n, 1);
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

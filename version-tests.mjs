@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import vm from "node:vm";
 import { openDatabase } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { VERSION, SOURCE_FINGERPRINT } from "./release.mjs";
 import { renderMarkdown } from "./public/markdown.mjs";
 import { releaseFingerprint, stampRelease } from "./release-version.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const frontend = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
 const frontendVersion = /const FRONTEND_VERSION = "([^"]+)";/.exec(frontend)[1];
@@ -163,13 +162,11 @@ test("a running server serves a frontend-only update without changing backend ve
   const root = releaseFixture(t), before = stampRelease(root);
   const dbDir = mkdtempSync(path.join(tmpdir(), "cabc-running-version-"));
   const db = openDatabase(path.join(dbDir, "club.sqlite"), true);
-  const server = createApp({ db, publicDir: path.join(root, "public") });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const server = await startServer(db, { publicDir: path.join(root, "public") });
   t.after(async () => {
-    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    db.close(); rmSync(dbDir, { recursive: true, force: true });
+    await cleanup({ server, db, directory: dbDir });
   });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const base = baseUrl(server);
   const backendBefore = await (await fetch(`${base}/api/version`)).json();
   assert.ok((await (await fetch(`${base}/app.js`)).text()).includes(before.frontend));
   writeFileSync(path.join(root, "public/app.js"), readFileSync(path.join(root, "public/app.js"), "utf8") + "// website-only edit\n");
@@ -182,13 +179,12 @@ test("a running server serves a frontend-only update without changing backend ve
 test("version API is public, stable, uncached and exposes only version/start time", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-version-"));
   const db = openDatabase(path.join(dir, "club.sqlite"), true);
-  const server = createApp({ db });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const server = await startServer(db, {});
   t.after(async () => {
     await new Promise(resolve => server.close(resolve)); db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const base = baseUrl(server);
   const response = await fetch(`${base}/api/version`);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");

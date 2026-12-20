@@ -10,7 +10,7 @@ import vm from "node:vm";
 import nodemailer from "nodemailer";
 import { openDatabase, addMember, privateFile } from "./db.mjs";
 import { createApp } from "./server.mjs";
-import { preference, setPreference, queueChanges, entrySnapshot, processQueue, mailConfiguration, renderMail } from "./notifications.mjs";
+import { preference, setPreference, queueChanges, processQueue, mailConfiguration, renderMail } from "./notifications.mjs";
 import { runWorker } from "./mail-worker.mjs";
 import { createProfile } from "./public/profile-page.mjs";
 

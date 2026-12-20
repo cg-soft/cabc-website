@@ -17,6 +17,7 @@ export const loginWith = (base, password) => async email =>
 
 // Closes whatever a test opened, in the right order; any part may be missing if setup failed early.
 export async function cleanup({ server, db, directory }) {
+  server?.closeAllConnections?.();
   await new Promise(resolve => server ? server.close(resolve) : resolve());
   db?.close();
   if (directory) rmSync(directory, { recursive: true, force: true });

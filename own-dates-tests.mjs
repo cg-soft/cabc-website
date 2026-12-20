@@ -1,15 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { once } from "node:events";
 import { openDatabase, addMember, hashToken } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import * as printing from "./public/print.mjs";
 import * as panelsModule from "./public/panels.mjs";
 import * as calendarModule from "./public/calendar.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("upcoming member assignments span months with role-scoped reads and live updates", async t => {
   const dir = mkdtempSync(path.join(tmpdir(), "cabc-own-dates-"));
@@ -37,9 +36,8 @@ test("upcoming member assignments span months with role-scoped reads and live up
     const tokens = new Map([alice, bob, empty, admin].map(id => [id, id.toString(16).padStart(64, "0")]));
     for (const [id, token] of tokens)
       db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hashToken(token), id, Date.now() + 3600000);
-    server = createApp({ db, preview: true, previewToday: "2026-10-24" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}/api`;
+    server = await startServer(db, { preview: true, previewToday: "2026-10-24" });
+    const base = `${baseUrl(server)}/api`;
     const get = async (id, month = "2026-10") => {
       const response = await fetch(`${base}/calendar?month=${month}`, { headers: { Authorization: `Bearer ${tokens.get(id)}` } });
       const body = await response.json();
@@ -94,8 +92,7 @@ test("upcoming member assignments span months with role-scoped reads and live up
       assert.equal((await fetch(`${base}/calendar`)).status, 401);
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(dir, { recursive: true, force: true });
+    await cleanup({ server, db, directory: dir });
   }
 });
 

@@ -1,14 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
-import { spawnSync } from "node:child_process";
 import { openDatabase, addMember, HttpError } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { cleanPhone, cleanAddress, rosterRows } from "./profile.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const password = "Profile-fixture-password-2026";
 async function fixture(t) {
@@ -19,8 +17,8 @@ async function fixture(t) {
   for (const [name, role] of [["Alex Chen", "admin"], ["Jamie Wu", "member"], ["Robin Lin", "member"], ["-Guest-", "member"], ["Dana Fox", "member"]])
     ids[name] = addMember(db, { name, email: `${name.toLowerCase().replace(/\W+/g, "")}@example.test`, password }, role);
   db.prepare("UPDATE members SET active=0 WHERE id=?").run(ids["Dana Fox"]);
-  const server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const server = await startServer(db, {});
+  const base = `${baseUrl(server)}/api`;
   const request = async (route, { method = "GET", token, body } = {}) => {
     const response = await fetch(base + route, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined });
@@ -28,7 +26,7 @@ async function fixture(t) {
   };
   const login = async email => (await request("/login", { method: "POST", body: { email, password } })).body.token;
   const tokens = { admin: await login("alexchen@example.test"), jamie: await login("jamiewu@example.test"), robin: await login("robinlin@example.test") };
-  t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); db.close(); rmSync(directory, { recursive: true, force: true }); });
+  t.after(async () => { await cleanup({ server, db, directory }); });
   return { db, ids, tokens, request, filename };
 }
 const audit = db => db.prepare("SELECT * FROM profile_audit ORDER BY id").all();

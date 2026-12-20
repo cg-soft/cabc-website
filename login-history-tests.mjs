@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { spawnSync } from "node:child_process";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const password = "Login-history-fixture-2026";
 async function fixture(t) {
@@ -16,11 +15,11 @@ async function fixture(t) {
   addMember(db, { name: "Alex Chen", email: "alex@example.test", password }, "admin");
   addMember(db, { name: "Jamie Wu", email: "jamie@example.test", password });
   addMember(db, { name: "-Guest-", email: "guest@example.test", password });
-  const server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const server = await startServer(db, {});
+  const base = `${baseUrl(server)}/api`;
   const login = (email, pw = password, rememberDevice = false) => fetch(`${base}/login`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: pw, rememberDevice }) });
-  t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); db.close(); rmSync(directory, { recursive: true, force: true }); });
+  t.after(async () => { await cleanup({ server, db, directory }); });
   return { db, filename, login };
 }
 const rows = db => db.prepare("SELECT * FROM login_history ORDER BY id").all();

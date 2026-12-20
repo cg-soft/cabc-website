@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
@@ -8,6 +8,7 @@ import { openDatabase } from "./db.mjs";
 import { createApp } from "./server.mjs";
 import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createPdfViewer, rasterSize } from "./public/pdf-viewer.mjs";
+import { cleanup } from "./test-helpers.mjs";
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 async function settled() { await turn(); await turn(); }
@@ -170,7 +171,7 @@ test("viewer source never opens native PDF windows or uses persistent storage; a
 test("PDF assets: exact allowlist, byte-identical public delivery, MIME, HEAD, private/unknown paths denied", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-pdf-assets-"));
   const db = openDatabase(path.join(directory, "test.sqlite"), true), server = createApp({ db });
-  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); db.close(); rmSync(directory, { recursive: true, force: true }); });
+  t.after(async () => { await cleanup({ server, db, directory }); });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}`;
   const disk = readdirSync(new URL("./public/vendor/", import.meta.url), { recursive: true })

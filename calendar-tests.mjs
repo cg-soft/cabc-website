@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { once } from "node:events";
+import { mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { openDatabase, addMember, ROOT } from "./db.mjs";
-import { createApp } from "./server.mjs";
+import { openDatabase, addMember } from "./db.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("View selector and month buttons share height without form-label spacing", () => {
   const css = readFileSync(new URL("./public/style.css", import.meta.url), "utf8");
@@ -33,9 +31,8 @@ test("named games and upcoming-month selection", async t => {
     const password = "Calendar-tests-only-12345";
     const adminId = addMember(db, { name: "Admin", email: "admin@example.test", password }, "admin");
     const memberId = addMember(db, { name: "Member", email: "member@example.test", password });
-    server = createApp({ db, preview: true, previewToday: "2026-10-22" });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db, { preview: true, previewToday: "2026-10-22" });
+    const base = baseUrl(server);
     async function req(route, method = "GET", body, token) {
       const res = await fetch(base + route, { method, headers: {
         ...(body ? { "Content-Type": "application/json" } : {}),
@@ -96,8 +93,7 @@ test("named games and upcoming-month selection", async t => {
     await t.test("expired requested months fall back and invalid queries remain errors", async () => {
       // Change only the test clock, not stored game records.
       await new Promise(resolve => server.close(resolve)); server = undefined;
-      server = createApp({ db, preview: true, previewToday: "2036-01-01" });
-      server.listen(0, "127.0.0.1"); await once(server, "listening");
+      server = await startServer(db, { preview: true, previewToday: "2036-01-01" });
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/calendar?month=2026-12`,
         { headers: { Authorization: `Bearer ${member}` } });
       const result = await response.json();
@@ -107,7 +103,6 @@ test("named games and upcoming-month selection", async t => {
       assert.equal(invalid.status, 400);
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

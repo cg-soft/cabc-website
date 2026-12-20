@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { once } from "node:events";
 import { createApp } from "./server.mjs";
 import { openDatabase, addMember, clubToday, ROOT } from "./db.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 test("minimal club authentication, calendar and dance cards", async (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "cabc-minimal-test-"));
@@ -27,9 +27,8 @@ test("minimal club authentication, calendar and dance cards", async (t) => {
     db.prepare("INSERT INTO games(date,time) VALUES(?,'11:30')").run(future);
     db.prepare("INSERT INTO games(date,time) VALUES('2000-01-01','11:30')").run();
     const game = db.prepare("SELECT id FROM games WHERE date=?").get(future).id;
-    server = createApp({ db });
-    server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const base = `http://127.0.0.1:${server.address().port}`;
+    server = await startServer(db, {});
+    const base = baseUrl(server);
     const req = async (route, method = "GET", data, token) => {
       const response = await fetch(base + route, {
         method, headers: { ...(data !== undefined ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -149,7 +148,6 @@ test("minimal club authentication, calendar and dance cards", async (t) => {
       db.close(); db = undefined;
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

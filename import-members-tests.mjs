@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, chmodSync, existsSync, symlinkSync, truncateSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, existsSync, symlinkSync, truncateSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
-import { once } from "node:events";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { openDatabase, addMember, passwordMatches, hashToken, ROOT } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { parseCsv, importMembers } from "./import-members.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const header = "name,email,initial-password\n";
 const initial = "CSV-test-password-12345";
@@ -161,8 +160,8 @@ test("safe member import", async t => {
       assert.ok(!bad.stderr.includes(initial)); assert.ok(!bad.stderr.includes("secret-in-email"));
     });
     await t.test("imported users can sign in and change their initial passwords", async () => {
-      server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-      const base = `http://127.0.0.1:${server.address().port}`;
+      server = await startServer(db, {});
+      const base = baseUrl(server);
       const post = (route, body, token) => fetch(base + route, { method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body) });
@@ -183,7 +182,6 @@ test("safe member import", async t => {
       assert.ok(passwordMatches(initial, db.prepare("SELECT password FROM members WHERE email='two@example.test'").get().password));
     });
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
-    db?.close(); rmSync(directory, { recursive: true, force: true });
+    await cleanup({ server, db, directory });
   }
 });

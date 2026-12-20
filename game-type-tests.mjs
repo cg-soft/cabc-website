@@ -1,16 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { once } from "node:events";
-import { DatabaseSync } from "node:sqlite";
 import { openDatabase, addMember } from "./db.mjs";
-import { createApp } from "./server.mjs";
 import { GAME_TYPES, gameTypeLabel, gameTitle } from "./game-types.mjs";
 import { renderMail } from "./notifications.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { upcomingPairs, describePairs } from "./pair-report.mjs";
+import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
 
 const password = "GameType-fixture-password-2026";
 async function fixture(t) {
@@ -19,8 +17,8 @@ async function fixture(t) {
   const db = openDatabase(filename, true);
   addMember(db, { name: "Alex Chen", email: "alex@example.test", password }, "admin");
   addMember(db, { name: "Jamie Wu", email: "jamie@example.test", password }, "member");
-  const server = createApp({ db }); server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const server = await startServer(db, {});
+  const base = `${baseUrl(server)}/api`;
   const request = async (route, { method = "GET", token, body } = {}) => {
     const response = await fetch(base + route, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined });
@@ -28,7 +26,7 @@ async function fixture(t) {
   };
   const login = async email => (await request("/login", { method: "POST", body: { email, password } })).body.token;
   const tokens = { admin: await login("alex@example.test"), jamie: await login("jamie@example.test") };
-  t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); db.close(); rmSync(directory, { recursive: true, force: true }); });
+  t.after(async () => { await cleanup({ server, db, directory }); });
   return { db, request, tokens, filename };
 }
 
