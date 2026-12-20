@@ -29,9 +29,12 @@ export function createGuests(host) {
     try { [calendar, guests] = [await api("/calendar"), (await api("/guests")).guests]; }
     catch (error) { if (onPage("guests")) shell(`<p class="form-error" role="alert">${esc(error.message || "Guests could not be loaded.")}</p>`, "Invite a guest"); return; }
     if (!onPage("guests") || generation !== state.generation) return;
-    const paired = new Set(calendar.memberAssignments.filter(a => a.memberId === state.user.id && a.partnerId).map(a => a.gameId));
+    // Dates that already have a partner are left out, except those held by the Guest placeholder, which the named guest takes over.
+    const placeholder = id => (calendar.wildcards || []).some(w => w.id === id && w.type === "guest");
+    const paired = new Set(calendar.memberAssignments.filter(a => a.memberId === state.user.id && a.partnerId && !placeholder(a.partnerId)).map(a => a.gameId));
+    const held = new Set(calendar.memberAssignments.filter(a => a.memberId === state.user.id && placeholder(a.partnerId)).map(a => a.gameId));
     const dates = calendar.upcomingGames.filter(g => g.guestsAllowed && !paired.has(g.gameId)).slice(0, 40);
-    const picks = dates.length ? dates.map(g => `<label class="remember-device"><input type="checkbox" name="gu-date" value="${g.gameId}"><span>${esc(dayLabel(g.date))}, ${esc(timeLabel(g.time))}${g.gameName ? ` · ${esc(g.gameName)}` : ""}</span></label>`).join("")
+    const picks = dates.length ? dates.map(g => `<label class="remember-device"><input type="checkbox" name="gu-date" value="${g.gameId}"><span>${esc(dayLabel(g.date))}, ${esc(timeLabel(g.time))}${g.gameName ? ` · ${esc(g.gameName)}` : ""}${held.has(g.gameId) ? " · replaces your Guest placeholder" : ""}</span></label>`).join("")
       : '<p class="small-note">You have no open dates that admit guests.</p>';
     const admin = state.user.role === "admin";
     shell(`<div class="cc-head"><h1>Invite a guest</h1>

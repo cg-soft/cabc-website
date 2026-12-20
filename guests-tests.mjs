@@ -102,6 +102,17 @@ test("guest accounts", async t => {
       assert.equal(db.prepare("SELECT count(*) AS n FROM guest_accounts WHERE member_id=?").get(guestId).n, 0);
       assert.equal((await call("GET", "/roster", await login("gus@example.test", "Another-fictional-pw-1"))).status, 200);
     });
+    await t.test("a date held by the Guest placeholder is taken over by the named guest", async () => {
+      const wild = db.prepare("SELECT id FROM members WHERE name='-Guest-'").get().id, standby = addMember(db, { name: "-Standby-", email: "standby@example.test", password });
+      db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(4,?,?)").run(bob, wild);
+      db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(2,?,?)").run(bob, standby);
+      const r = await call("POST", "/guests", bobT, { name: "Hal Guest", email: "hal@example.test", gameIds: [4, 2] });
+      assert.deepEqual(r.body.invited.map(d => d.gameId), [4]);
+      assert.equal(r.body.skipped[0].gameId, 2, "other placeholders still count as a partner");
+      const hal = r.body.guest.id;
+      assert.equal(db.prepare("SELECT partner_id FROM entries WHERE game_id=4 AND member_id=?").get(bob).partner_id, hal);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM entries WHERE game_id=4 AND member_id=?").get(wild).n, 0);
+    });
     await t.test("invitations are limited per day and expire", async () => {
       let last;
       for (let i = 0; i < 12; i++) last = await call("POST", "/guests", bobT, { name: `Visitor ${i}`, email: `v${i}@example.test` });

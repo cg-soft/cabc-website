@@ -73,9 +73,13 @@ export function inviteGuest(db, { actor, body, today, guestsAllowed, now = Date.
       if (!game) { skip("This playing date no longer exists."); continue; }
       if (game.date < today) { skip("Registration for this date is closed."); continue; }
       if (!guestsAllowed(gameId)) { skip("This game does not admit guests."); continue; }
-      if (db.prepare("SELECT partner_id FROM entries WHERE game_id=? AND member_id=?").get(gameId, actor.id)?.partner_id) { skip("You already have a partner for this date."); continue; }
+      // A date where you planned to bring "a guest" (the Guest placeholder) is filled by this named guest.
+      const current = db.prepare("SELECT e.partner_id,p.name FROM entries e LEFT JOIN members p ON p.id=e.partner_id WHERE e.game_id=? AND e.member_id=?").get(gameId, actor.id);
+      const placeholder = current?.partner_id && wildcardType(current.name) === "guest";
+      if (current?.partner_id && !placeholder) { skip("You already have a partner for this date."); continue; }
       if (db.prepare("SELECT 1 FROM entries WHERE game_id=? AND member_id=?").get(gameId, guest.id)) { skip("This guest is already registered for this date."); continue; }
       const before = entrySnapshot(db, gameId), auditBefore = snapshot(db, gameId);
+      if (placeholder) db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=? AND partner_id=?").run(gameId, current.partner_id, actor.id);
       upsert.run(gameId, actor.id, guest.id);
       upsert.run(gameId, guest.id, actor.id);
       db.prepare("INSERT INTO registration_audit(created_at,actor_id,actor_name,target_id,target_name,game_id,game_date,action,before_json,after_json) VALUES(?,?,?,?,?,?,?,?,?,?)")
