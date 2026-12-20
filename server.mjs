@@ -887,7 +887,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       if (!route.startsWith("/api/")) {
         if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
         const files = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/config.js": "config.js", "/pdf-viewer.mjs": "pdf-viewer.mjs", "/print.mjs": "print.mjs", "/roster.mjs": "roster.mjs", "/documents.mjs": "documents.mjs", "/panels.mjs": "panels.mjs", "/profile-page.mjs": "profile-page.mjs", "/accounts.mjs": "accounts.mjs", "/markdown.mjs": "markdown.mjs", "/slides-page.mjs": "slides-page.mjs", "/cards-page.mjs": "cards-page.mjs", "/guests-page.mjs": "guests-page.mjs", "/reports-page.mjs": "reports-page.mjs", "/calendar.mjs": "calendar.mjs",
-          "/web-app.js": "web-app.js", "/manifest.webmanifest": "manifest.webmanifest",
+          "/web-app.js": "web-app.js", "/sw.js": "sw.js", "/manifest.webmanifest": "manifest.webmanifest",
           "/apple-touch-icon.png": "apple-touch-icon.png", "/app-icon-192.png": "app-icon-192.png", "/app-icon-512.png": "app-icon-512.png",
           "/slides/table.webp": "slides/table.webp", "/slides/room.webp": "slides/room.webp",
           "/slides/cabc-65.webp": "slides/cabc-65.webp", "/slides/cabc-collage-2.webp": "slides/cabc-collage-2.webp", "/slides/cabc-collage-2-portrait.webp": "slides/cabc-collage-2-portrait.webp", "/favicon.png": "favicon.png", "/club-logo.png": "club-logo.png" };

@@ -34,7 +34,7 @@ Administrator status is never changed from the website: promotion and demotion a
 - **Email.** Registration and cancellation notices are on by default and each member can opt out, from Profile or from a link in the email. The Reply-To is the member who triggered the notice. People are not notified of their own actions. Game cancellation is treated like a member cancellation. Mail comes from calendar@cabc.club.
 - **Documents.** PDFs that administrators share with all members open in the page or download.
 - **Help and About.** Help has an illustrated sign-in and partner guide. About has the club details, a collapsed Website version panel and a dated list of recent changes.
-- **iPhone.** Safari, Share, Add to Home Screen, Open as Web App. It opens the calendar, needs a connection, and has its own sign-in separate from Safari: tick Remember this device inside the app.
+- **iPhone.** Safari, Share, Add to Home Screen, Open as Web App. It opens the calendar, needs a connection, and has its own sign-in separate from Safari: tick Remember this device inside the app. It checks the server on every open, so updates appear without re-adding it.
 
 ## Administrators
 

@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+e097bf6e94b9";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+a9fb0eee17aa";
+  const FRONTEND_VERSION = "1.0.1+9965426ee704";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+5f184553a1ae";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-19", "The Home Screen app now loads the latest version each time it opens."],
     ["2026-12-19", "Members can invite a guest by email; guests see only their dates and can cancel them."],
     ["2026-12-18", "About now has a Credits section listing the third-party software and fonts we use."],
     ["2026-12-18", "New Convention cards view: each pair can share and edit a card, linked from the dance card."],

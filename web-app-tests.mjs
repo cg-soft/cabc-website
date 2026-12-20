@@ -101,8 +101,8 @@ test("offline notice follows initial state, reconnect and another disconnect", (
   model.window.navigator.onLine = false; model.handlers.offline();
   assert.equal(model.notice.hidden, false);
 });
-test("web app never introduces client-side credential/data storage or a service worker", () => {
-  assert.doesNotMatch(helperSource + appSource, /localStorage|sessionStorage|indexedDB|serviceWorker|caches\.open|document\.cookie\s*=/);
+test("web app never introduces client-side credential/data storage or a caching service worker", () => {
+  assert.doesNotMatch(helperSource + appSource, /localStorage|sessionStorage|indexedDB|caches\.open|document\.cookie\s*=/);
   assert.match(appSource, /token: null/);
   assert.match(asset("style.css").toString(), /\.standalone-app \.install-help\{display:none\}/);
   assert.match(asset("style.css").toString(), /env\(safe-area-inset-top/);
@@ -223,4 +223,32 @@ test("server serves only allowlisted web-app assets with correct MIME and revali
     db.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("service worker is network-first, stores nothing and skips member data", async () => {
+  const source = asset("sw.js").toString();
+  assert.doesNotMatch(source, /caches\.|\.put\(|\.addAll\(/);
+  const listeners = {}, calls = [];
+  vm.runInNewContext(source, {
+    self: { location: { origin: "https://club.test" }, skipWaiting() {}, clients: { claim() {} }, addEventListener(name, fn) { listeners[name] = fn; } },
+    URL, fetch: (request, init) => { calls.push(init); return "response"; }
+  });
+  const run = (url, { method = "GET", mode = "cors", range = false } = {}) => {
+    let answered;
+    listeners.fetch({ request: { url, method, mode, headers: { has: name => range && name === "range" } }, respondWith: value => { answered = value; } });
+    return answered;
+  };
+  assert.equal(run("https://club.test/", { mode: "navigate" }), "response");
+  assert.equal(calls.at(-1).cache, "no-store");
+  assert.equal(run("https://club.test/app.js?v=1"), "response");
+  assert.equal(calls.at(-1).cache, "no-cache");
+  for (const skipped of [run("https://club.test/api/games"), run("https://club.test/api/login", { method: "POST" }),
+    run("https://other.test/font.css"), run("https://club.test/doc.pdf", { range: true })]) assert.equal(skipped, undefined);
+  const registered = [];
+  const model = helperModel();
+  const window = { navigator: { standalone: false, onLine: true, serviceWorker: { register: (...args) => { registered.push(args); return Promise.resolve(); } } },
+    matchMedia: () => ({ matches: false }), location: { hash: "", protocol: "https:" }, history: {}, addEventListener() {} };
+  vm.runInNewContext(helperSource, { window, document: { documentElement: { classList: { toggle() {} } }, querySelector: () => ({ hidden: true }) } });
+  assert.equal(JSON.stringify(registered), JSON.stringify([["./sw.js", { updateViaCache: "none" }]]));
+  assert.ok(model);
 });

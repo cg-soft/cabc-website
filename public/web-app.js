@@ -14,4 +14,7 @@
   window.addEventListener("online", updateConnection);
   window.addEventListener("offline", updateConnection);
   updateConnection();
+  // The service worker only keeps the installed app from showing an old copy after a release; it caches nothing.
+  if (window.navigator.serviceWorker && window.location.protocol !== "file:")
+    window.navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
 })();
