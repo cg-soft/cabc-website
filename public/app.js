@@ -1,6 +1,6 @@
 (() => {
   const FRONTEND_VERSION = "1.0.1+e097bf6e94b9";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+604270b225dd";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+a9fb0eee17aa";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [

@@ -66,39 +66,31 @@ export function transaction(db, fn) {
   try { const value = fn(); db.exec("COMMIT"); return value; }
   catch (error) { db.exec("ROLLBACK"); throw error; }
 }
-// Everything the application needs. A database missing any of it was not created
-// from this release's schema.sql, so startup refuses it instead of failing later.
-const REQUIRED_COLUMNS = {
-  members: ["id", "name", "email", "password", "role", "active", "deactivated_at", "deactivated_by", "address", "phone_home", "phone_work", "phone_cell"],
-  sessions: ["hash", "member_id", "expires"],
-  games: ["id", "date", "time", "name", "event_type", "acbl_game_type"],
-  entries: ["game_id", "member_id", "partner_id"],
-  metadata: ["key", "value"],
-  team_members: ["game_id", "member_id", "team_id"],
-  registration_audit: ["id", "action", "before_json", "after_json"],
-  notification_preferences: ["member_id", "enabled", "token"],
-  notification_outbox: ["id", "event_id", "member_id", "state", "next_attempt"],
-  documents: ["id", "title", "visibility", "content", "revision"],
-  document_audit: ["id", "document_id", "action"],
-  login_history: ["id", "created_at", "member_id", "remembered"],
-  profile_audit: ["id", "actor_id", "target_id", "action", "detail"],
-  slides: ["id", "position", "caption", "alt", "contain", "active", "image", "image_type", "portrait", "portrait_type", "revision"],
-  convention_cards: ["id", "owner_id", "name", "card_data", "version"],
-  convention_card_editors: ["card_id", "member_id"],
-  guest_accounts: ["member_id", "invited_by", "created_at", "activated_at"],
-  guest_invites: ["token_hash", "member_id", "invited_by", "expires_at", "used_at"]
-};
-const REQUIRED_TRIGGERS = ["dissolve_team_before_entry_delete", "dissolve_team_before_partner_change", "inactive_session_insert",
-  "inactive_session_update", "inactive_entry_insert", "inactive_entry_update", "revoke_inactive_sessions",
-  "protect_last_active_admin_update", "protect_last_active_admin_delete"];
+// What this release's schema.sql defines: every table with its columns and every trigger. It is read once
+// from a throwaway in-memory database, so there is no second list to keep in step with schema.sql.
+let expectedSchema;
+function schemaFromFile() {
+  const reference = new DatabaseSync(":memory:");
+  try {
+    reference.exec(readFileSync(path.join(ROOT, "schema.sql"), "utf8"));
+    const tables = reference.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name);
+    return {
+      columns: Object.fromEntries(tables.map(table => [table, reference.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name)])),
+      triggers: reference.prepare("SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name").all().map(row => row.name)
+    };
+  } finally { reference.close(); }
+}
+// A database missing any table, column or trigger from schema.sql was not created from this release,
+// so startup refuses it instead of failing later.
 export function verifySchema(db) {
   const missing = [];
-  for (const [table, columns] of Object.entries(REQUIRED_COLUMNS)) {
+  expectedSchema ??= schemaFromFile();
+  for (const [table, columns] of Object.entries(expectedSchema.columns)) {
     const present = db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name);
     if (!present.length) missing.push(`table ${table}`);
     else for (const column of columns) if (!present.includes(column)) missing.push(`${table}.${column}`);
   }
-  for (const name of REQUIRED_TRIGGERS)
+  for (const name of expectedSchema.triggers)
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(name)) missing.push(`trigger ${name}`);
   if (missing.length)
     throw new Error(`Database schema is incomplete (missing ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? ", ..." : ""}). Create a new database with node manage.mjs init, or restore a backup. Startup never changes an existing schema.`);
