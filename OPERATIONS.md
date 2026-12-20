@@ -38,7 +38,7 @@ Then add members through Add member in the browser, or in bulk with the importer
 
 1. **Back up first** (`backup.mjs run`).
 2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `game-types.mjs`, `app.cjs`, `schema.sql` and `package.json`.
-3. **Check the schema.** There are no migrations: `schema.sql` is the complete database structure and the app refuses to start on a database that lacks any part of it (the message names what is missing). The production database already has everything.
+3. **Check the schema.** There are no versioned migrations: `schema.sql` is the complete database structure and the app refuses to start on a database that lacks any part of it (the message names what is missing). When a release adds tables, run `node manage.mjs upgrade` first (see Schema upgrades). The production database already has everything.
 4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers. `index.html` links `style.css`, `web-app.js` and `app.js` with a `?v=` release stamp, so upload `index.html` with them and browsers fetch the new files by themselves; if a phone still shows the old page, `index.html` itself is cached (clear the site data or re-add the Home Screen app).
 5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
 
@@ -137,16 +137,12 @@ Website-only releases change only the frontend stamp and need no restart; any ba
 - Commands report "Database not initialized": `DB_PATH` is relative, mistyped or points at a different file. Use the absolute live path and the absolute Node path.
 - A feature seems missing after an upload: check the About version panel for a frontend/backend mismatch, then restart.
 
-## Homepage slideshow (one-time step)
+## Schema upgrades (one command)
 
-The slideshow pictures are stored in the database (table `slides`). When upgrading from a release without it, upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs install-slides /home/cabc/public_html/slides`. It adds the table and copies the original slides; running it again changes nothing. The new code refuses to start until the table exists.
+When a release adds tables (the slideshow, convention cards and guest accounts each did), upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs upgrade`. It applies `schema.sql`, which only adds what is missing, and never changes existing data; running it again changes nothing. The new code refuses to start until the structure is complete. Back up first. Releases that add no tables need no such step.
 
-## Convention cards (one-time step)
+Tables added this way: the slideshow pictures live in `slides`; convention cards in `convention_cards` and `convention_card_editors`; guest accounts in `guest_accounts` and `guest_invites`. A guest is a member row with a `guest_accounts` row, and promoting the guest deletes that row. Invitation links last 7 days and a member can send 10 invitations a day.
 
-Members share convention cards (tables `convention_cards` and `convention_card_editors`). When upgrading from a release without them, upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs install-cards`. It adds the two tables and changes nothing else; running it again changes nothing. The new code refuses to start until the tables exist.
-
-## Guest accounts (one-time step)
-
-A member can invite a guest by email (tables `guest_accounts` and `guest_invites`). A guest is a member row with a `guest_accounts` row; promoting the guest deletes that row. When upgrading from a release without them, upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs install-guests`. It adds the two tables and changes nothing else; running it again changes nothing. The new code refuses to start until the tables exist. Invitation links last 7 days and a member can send 10 invitations a day.
+## Convention card editor
 
 The editor is the open-source convention-card project (bridge-craftwork/convention-card, tag v0.65.0), built off the server: on a development machine run `npm run build-card` (it installs `card-build/` from its lockfile, applies `card-build/patch-editor.mjs`, which hides the editor's own New, Duplicate, Rename, Delete and PDF-preview buttons and defaults to the ACBL Classic view, and writes `public/card/`). Upload the whole `public/card/` directory with the other public files; the server needs no Node packages for it. `card-build/` itself and its `node_modules` are never uploaded.

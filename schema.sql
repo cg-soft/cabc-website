@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS profile_audit (
 );
 
 -- Homepage slideshow, managed by administrators. Images are stored here (not in the public folder) so deployments never overwrite them.
--- Existing databases get this table from `node manage.mjs install-slides`, which also copies in the original two slides.
+-- Existing databases get this table from `node manage.mjs upgrade`.
 CREATE TABLE IF NOT EXISTS slides (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   position INTEGER NOT NULL,
@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS slides (
 );
 
 -- Convention cards: shared by a pair (the owner plus any editors), readable by every signed-in member.
--- Existing databases get these tables from `node manage.mjs install-cards`.
+-- Existing databases get these tables from `node manage.mjs upgrade`.
 CREATE TABLE IF NOT EXISTS convention_cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id INTEGER NOT NULL REFERENCES members(id),
@@ -222,7 +222,7 @@ CREATE TABLE IF NOT EXISTS convention_card_editors (
 -- Guest accounts: invited by a member, able to see only the dates they were invited to and to partner a convention card.
 -- A member listed here is a guest; deleting the row promotes them to an ordinary member. activated_at stays NULL until the
 -- guest has chosen a password. Invitation links are single-use and stored only as hashes.
--- Existing databases get these tables from `node manage.mjs install-guests`.
+-- Existing databases get these tables from `node manage.mjs upgrade`.
 CREATE TABLE IF NOT EXISTS guest_accounts (
   member_id INTEGER PRIMARY KEY REFERENCES members(id),
   invited_by INTEGER NOT NULL REFERENCES members(id),

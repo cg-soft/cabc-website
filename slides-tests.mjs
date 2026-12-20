@@ -106,7 +106,7 @@ test("homepage slideshow", async t => {
   }
 });
 
-test("original slides are copied once, and install-slides upgrades an older database", async t => {
+test("original slides are copied once, and upgrade restores a missing table", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "cabc-slides-seed-"));
   try {
     const file = path.join(directory, "club.sqlite");
@@ -119,10 +119,11 @@ test("original slides are copied once, and install-slides upgrades an older data
     assert.ok(rows[1].p > 0); assert.equal(rows[0].image_type, "image/webp");
     db.exec("DROP TABLE slides"); db.close();
     assert.throws(() => openDatabase(file), /table slides/);
-    const out = execFileSync(process.execPath, ["manage.mjs", "install-slides"], { env: { ...process.env, DB_PATH: file }, encoding: "utf8" });
-    assert.match(out, /2 original slides copied/);
-    db = openDatabase(file); assert.equal(db.prepare("SELECT count(*) AS n FROM slides").get().n, 2); db.close();
-    assert.match(execFileSync(process.execPath, ["manage.mjs", "install-slides"], { env: { ...process.env, DB_PATH: file }, encoding: "utf8" }), /already has slides/);
+    const run = command => execFileSync(process.execPath, ["manage.mjs", command], { env: { ...process.env, DB_PATH: file }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    assert.match(run("upgrade"), /up to date/);
+    db = openDatabase(file); assert.equal(db.prepare("SELECT count(*) AS n FROM slides").get().n, 0); db.close();
+    assert.match(run("upgrade"), /up to date/, "running it again is harmless");
+    assert.throws(() => run("install-slides"), /Usage/, "the old one-time commands are gone");
     assert.equal(imageType(Buffer.from("GIF89a....")), null);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
