@@ -4,7 +4,7 @@ export function createCalendar(host) {
   const { document, state, app, esc, dateLabel, timeLabel, button, header, viewControl, installHelp, drawActingControls, drawViewBar, schedulingMember, actingForMember, wildcardById, wildcardList, partnerWildcardType, wildcardStatus, pairRowsFor, typeName, typeTag, panels, cardLink } = host;
   function shell() {
     return header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "calendar-header") +
-      `<main class="calendar-page"><div class="calendar-heading"${state.view !== null ? " hidden" : ""}><div><p class="eyebrow">Members’ calendar</p><h1>Playing dates</h1></div>
+      `<main class="calendar-page"><div class="calendar-heading"${state.view !== null ? " hidden" : ""}><div><p class="eyebrow">Club calendar</p><h1>Playing dates</h1></div>
       <div class="admin-actions">${button("Help", "help", "quiet")}${button("Export my games", "export-games", "quiet")}${state.user.role === "admin" ? button("+ Add date", "add-date", "primary") : ""}</div></div>
       ${state.config?.preview ? '<p class="preview-line">Private preview · fictional members and sample dates</p>' : ""}
       ${state.user.role === "admin" ? '<div id="acting-controls"></div><div id="acting-status"></div>' : ""}
@@ -29,7 +29,7 @@ export function createCalendar(host) {
       return;
     }
     if (!state.calendar.months.length) {
-      document.querySelector("#calendar-content").innerHTML = `<section class="no-games"><p class="eyebrow">Members’ calendar</p><h2>No upcoming games</h2><p>There are no games scheduled for today or later.</p><p class="muted">${state.user.role === "admin" ? "Use Add date to schedule the next game." : "Please check back when the club adds more playing dates."}</p></section>`;
+      document.querySelector("#calendar-content").innerHTML = `<section class="no-games"><p class="eyebrow">Club calendar</p><h2>No upcoming games</h2><p>There are no games scheduled for today or later.</p><p class="muted">${state.user.role === "admin" ? "Use Add date to schedule the next game." : "Please check back when the club adds more playing dates."}</p></section>`;
       return;
     }
     const [year, month] = state.month.split("-").map(Number);
@@ -118,7 +118,7 @@ export function createCalendar(host) {
     const unavailableMembers = list.filter(e => partnerWildcardType(e.partner_id) === "unavailable");
     const standbyMembers = list.filter(e => partnerWildcardType(e.partner_id) === "standby");
     const directors = list.filter(e => partnerWildcardType(e.partner_id) === "director");
-    const name = id => members.find(m => m.id === id)?.name || "Member";
+    const name = id => members.find(m => m.id === id)?.name || "Person";
     const acting = actingForMember();
     const available = members.filter(m => m.active !== 0 && !m.guest && m.id !== schedulingMember().id &&
       (state.user.role === "admin" || partnerWildcardType(m.id) !== "director") &&
@@ -144,10 +144,10 @@ export function createCalendar(host) {
       ${game.event_type === "teams" ? '<p class="team-intro"><strong>Team event</strong> · Register as a pair, then join another pair to make a team of four.</p>' : ""}${typeName(game) ? `<p class="team-intro"><strong>${esc(typeName(game))}</strong></p>` : ""}${game.online ? '<p class="team-intro"><strong>Online</strong> · This game is played online.</p>' : ""}${game.guests_allowed === false ? '<p class="team-intro"><strong>No guests</strong> · This game does not admit guests.</p>' : ""}
       <div class="registration-area">${registration}</div>${game.event_type === "teams" ? teamCard(game, own, pairs, name, closed) : `<div class="pair-heading"><h3>Registered pairs</h3><span>${pairs.length} ${pairs.length === 1 ? "pair" : "pairs"}</span></div>
       ${pairs.length ? `<ol class="pairs">${pairs.map(e => `<li>${esc(e.name)} + ${esc(name(e.partner_id))}${cardLink(e.member_id, e.partner_id)}</li>`).join("")}</ol>` : '<p class="empty-copy">No pairs yet. There’s a place for you.</p>'}`}
-      ${singles.length ? `<div class="waiting"><h3>Looking for a partner</h3>${singles.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${directors.length ? `<div class="waiting"><h3>${directors.length === 1 ? "Director" : "Directors"}</h3>${directors.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${standbyMembers.length ? `<div class="waiting"><h3>Standby</h3>${standbyMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
-      ${unavailableMembers.length ? `<div class="waiting"><h3>Unavailable</h3>${unavailableMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected member)" : " (you)" : ""}</p>`).join("")}</div>` : ""}`;
+      ${singles.length ? `<div class="waiting"><h3>Looking for a partner</h3>${singles.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected person)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
+      ${directors.length ? `<div class="waiting"><h3>${directors.length === 1 ? "Director" : "Directors"}</h3>${directors.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected person)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
+      ${standbyMembers.length ? `<div class="waiting"><h3>Standby</h3>${standbyMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected person)" : " (you)" : ""}</p>`).join("")}</div>` : ""}
+      ${unavailableMembers.length ? `<div class="waiting"><h3>Unavailable</h3>${unavailableMembers.map(e => `<p>${esc(e.name)}${e.member_id === schedulingMember().id ? acting ? " (selected person)" : " (you)" : ""}</p>`).join("")}</div>` : ""}`;
   }
   function teamCard(game, own, pairs, name, closed) {
     const teams = (state.calendar.teams || []).filter(team => team.game_id === game.id);
@@ -169,5 +169,20 @@ export function createCalendar(host) {
       <div class="pair-heading"><h3>Pairs seeking teammates</h3><span>${waiting.length}</span></div>
       ${waiting.length ? `<ol class="pairs">${waiting.map(pair => `<li>${esc(label(pair))}${cardLink(pair.member_id, pair.partner_id)}</li>`).join("")}</ol>` : '<p class="empty-copy">No pairs waiting for teammates.</p>'}`;
   }
-  return { shell, draw, danceCard, gameCard, paneView };
+  // Hides the dates whose players do not match the search words; every word must appear in a name.
+  function applySearch() {
+    const root = document.querySelector("#calendar-content");
+    if (!root?.querySelectorAll) return;
+    const words = String(state.dateSearch || "").toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const el of root.querySelectorAll("[data-people]")) {
+      const ok = words.every(word => el.dataset.people.includes(word));
+      if (ok) shown++;
+      el.classList.toggle("search-hide", !ok);
+    }
+    for (const table of root.querySelectorAll("table.wildcard-schedule")) table.classList.toggle("search-hide", !table.querySelector("tbody tr:not(.search-hide)"));
+    const empty = root.querySelector("[data-date-search-empty]");
+    if (empty) empty.hidden = !words.length || shown > 0;
+  }
+  return { applySearch, shell, draw, danceCard, gameCard, paneView };
 }

@@ -2,7 +2,18 @@
 // app.js loads this file with the calendar and passes in what the panels read from the page.
 export function createPanels(host) {
   const { state, esc, dateLabel, timeLabel, button, schedulingMember, wildcardById, partnerWildcardType, wildcardStatus, eventLine, typeName, wildcardScheduleTitle, GAME_TYPE_LABELS } = host;
-  function scheduleTables(items, action, title, details, selectedDate = null) {
+  // Search by player name: the box sits at the top of each list and calendar.mjs hides the dates that do not match.
+  // Each row carries the lower-case names of the people on that date in data-people.
+  const searchBox = () => `<div class="date-search"><label class="roster-search"><span class="visually-hidden">Search by player name</span><input type="search" data-date-search placeholder="Search by player name" autocomplete="off" maxlength="80" value="${esc(state.dateSearch || "")}"></label><p class="empty-copy" data-date-search-empty hidden>No dates match that name.</p></div>`;
+  // Everyone registered on each upcoming game, from the full list the server sends; null when an older server cannot say.
+  function playersByGame() {
+    if (!Array.isArray(state.calendar.upcomingEntries)) return null;
+    const names = new Map(state.calendar.members.map(m => [m.id, m.name])), result = new Map();
+    for (const row of state.calendar.upcomingEntries) result.set(row.gameId, `${result.get(row.gameId) || ""}|${names.get(row.memberId) || ""}`);
+    return result;
+  }
+  const people = players => g => String(players?.get(g.gameId) ?? "").toLowerCase();
+  function scheduleTables(items, action, title, details, selectedDate = null, who = null) {
     const chosen = selectedDate instanceof Set ? selectedDate : new Set(selectedDate ? [selectedDate] : []);
     const years = new Map();
     for (const item of [...items].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))) {
@@ -13,7 +24,7 @@ export function createPanels(host) {
     return [...years].map(([year, rows]) => `<table class="wildcard-schedule" aria-label="${esc(title)}, ${esc(year)}">
       <caption><h3>${esc(year)}</h3></caption><colgroup><col class="schedule-date-column"><col></colgroup>
       <thead class="schedule-column-headings"><tr><th scope="col">Date and time</th><th scope="col">Game and details</th></tr></thead>
-      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${chosen.has(g.date) ? ' class="selected" aria-selected="true"' : ""}>
+      <tbody>${rows.map(g => `<tr data-action="${action}" data-jump="${g.date}"${who ? ` data-people="${esc(who(g))}"` : ""}${chosen.has(g.date) ? ' class="selected" aria-selected="true"' : ""}>
         <td><button type="button" class="schedule-date-button" aria-label="${esc(g.gameName || "Playing date")}, ${esc(dateLabel(g.date, { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}, ${timeLabel(g.time)}"><span class="jump-date"><strong>${dateLabel(g.date, { month: "short", day: "numeric" })}</strong><span>${timeLabel(g.time)}</span></span></button></td>
         <td><div class="jump-copy"><strong>${esc(g.gameName || dateLabel(g.date, { weekday: "long" }))}</strong>${details(g)}</div></td>
       </tr>`).join("")}</tbody></table>`).join("");
@@ -38,7 +49,7 @@ export function createPanels(host) {
     const paned = ["standby", "director"].includes(wildcard.type);
     const printable = ["standby", "director"].includes(wildcard.type) && Array.isArray(state.calendar.upcomingGames) && Array.isArray(state.calendar.memberAssignments);
     return `<div class="dance-date-header"><div><h2>${esc(title)}</h2><p class="muted">Pacific time</p></div>${printable ? button("Print", "print-dancecard", "quiet compact") : ""}</div>
-      ${items.length ? scheduleTables(items, paned ? "duty-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members${g.members.length ? "" : " unassigned"}">${g.members.length ? g.members.map(esc).join(", ") : `No ${dutyName(wildcard)} yet`}</span>`, paned ? new Set(state.pane.dates || []) : null) : '<p class="empty-copy">No upcoming assignments.</p>'}
+      ${items.length ? searchBox() + scheduleTables(items, paned ? "duty-select" : "wildcard-jump", title, g => `${eventLine(g) ? `<span>${esc(eventLine(g))}</span>` : ""}<span class="jump-members${g.members.length ? "" : " unassigned"}">${g.members.length ? g.members.map(esc).join(", ") : `No ${dutyName(wildcard)} yet`}</span>`, paned ? new Set(state.pane.dates || []) : null, people(playersByGame())) : '<p class="empty-copy">No upcoming assignments.</p>'}
       <p class="small-note">${paned ? (wildcard.type === "director" ? (state.user.role === "admin" ? "Select a date to assign its director. Select several dates to assign them together." : "Select a date to see its director. Only administrators assign directors.") : "Select a date to sign up for standby. Select several dates to sign up for all of them.") : "Read-only view. Choose Calendar in the View menu to register or change a date."}</p>`;
   }
   // The right-hand pane of the Standby and Director views: who has the duty on the chosen date, and how to sign up or assign someone.
@@ -62,7 +73,7 @@ export function createPanels(host) {
         : `<button type="button" class="primary wide" data-action="duty-add" ${attrs(member.id)}>${acting ? `Put ${esc(member.name)} on standby` : "Put me on standby"}</button>`;
       if (admin) {
         const options = state.calendar.members.filter(m => m.active !== 0 && !m.guest && !wildcardById(m.id) && !busy(m.id));
-        controls += `<form class="duty-assign" data-duty-form data-game="${game.id}" data-duty="${wildcard.id}"><label>Assign ${name === "director" ? "a director" : "someone to standby"}<select name="memberId" aria-label="Member to assign as ${name}"><option value="">Choose a member</option>${options.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label><button type="button" class="quiet wide" data-action="duty-assign" data-game="${game.id}" data-duty="${wildcard.id}">Assign ${name}</button></form>`;
+        controls += `<form class="duty-assign" data-duty-form data-game="${game.id}" data-duty="${wildcard.id}"><label>Assign ${name === "director" ? "a director" : "someone to standby"}<select name="memberId" aria-label="Person to assign as ${name}"><option value="">Choose a member</option>${options.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label><button type="button" class="quiet wide" data-action="duty-assign" data-game="${game.id}" data-duty="${wildcard.id}">Assign ${name}</button></form>`;
       } else if (wildcard.type === "director") controls += '<p class="small-note">Only administrators assign directors.</p>';
     }
     return `<div class="dance-date-header"><div class="selected-date-number" aria-hidden="true"><span>${dateLabel(game.date, { month: "short" })}</span><strong>${Number(game.date.slice(-2))}</strong></div><div><p class="eyebrow">${label}</p><h2>${esc(game.name || dateLabel(game.date, { weekday: "long", month: "long", day: "numeric" }))}</h2><p class="muted">${timeLabel(game.time)} · Pacific time</p></div></div>
@@ -74,7 +85,7 @@ export function createPanels(host) {
     const admin = state.user.role === "admin", member = schedulingMember();
     const dates = [...(state.pane.dates || [])].sort();
     const options = state.calendar.members.filter(m => m.active !== 0 && !m.guest && !wildcardById(m.id));
-    const picker = admin ? `<label>For<select name="memberId" aria-label="Member"><option value="${member.id}">${esc(member.name)}${member.id === state.user.id ? " (you)" : ""}</option>${options.filter(m => m.id !== member.id).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label>` : "";
+    const picker = admin ? `<label>For<select name="memberId" aria-label="Person"><option value="${member.id}">${esc(member.name)}${member.id === state.user.id ? " (you)" : ""}</option>${options.filter(m => m.id !== member.id).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label>` : "";
     const replace = director ? '<label class="remember-device"><input type="checkbox" name="replace"><span>Replace a director already assigned</span></label>' : "";
     const add = director ? "Assign as director" : admin ? "Sign up for standby" : "Sign me up for standby";
     const remove = director ? "Remove the director from these dates" : admin ? "Take off standby" : "Take me off standby";
@@ -145,8 +156,8 @@ export function createPanels(host) {
       return type ? wildcardStatus[type]
         : row.partnerName ? `With ${row.partnerName}` : "Registered · partner needed";
     };
-    return `${heading}${items.length ? scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc([typeName(g) || "Pairs", g.online ? "Online" : ""].filter(Boolean).join(" · "))}</span><span class="jump-members">${esc(status(g))}</span>`, state.pane.date) : '<p class="empty-copy">No assignments for today or later.</p>'}
+    return `${heading}${items.length ? searchBox() + scheduleTables(items, "pane-select", "Your schedule", g => `<span>${g.eventType === "teams" ? `${esc(eventLine(g))} · ${g.teamId ? "Team formed" : "Not yet in a team"}` : esc([typeName(g) || "Pairs", g.online ? "Online" : ""].filter(Boolean).join(" · "))}</span><span class="jump-members">${esc(status(g))}</span>`, state.pane.date, g => String(g.partnerName || "").toLowerCase()) : '<p class="empty-copy">No assignments for today or later.</p>'}
       <p class="small-note">Select a date to see its dance card and register or change it.</p>`;
   }
-  return { scheduleTables, wildcardPanel, dutyCard, batchCard, batchResult, openDatesPanel, gameTypesPanel, ownDatesPanel };
+  return { searchBox, scheduleTables, wildcardPanel, dutyCard, batchCard, batchResult, openDatesPanel, gameTypesPanel, ownDatesPanel };
 }

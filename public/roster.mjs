@@ -6,8 +6,8 @@ export function createRoster(host) {
   function render() {
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
-      `<main class="roster-page"><div class="roster-heading"><img class="print-logo" src="./club-logo.png" alt=""><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
-      <div class="roster-controls"><label class="remember-device"><input type="checkbox" data-roster-no-guests><span>Exclude guests</span></label>${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
+      `<main class="roster-page"><div class="roster-heading"><img class="print-logo" src="./club-logo.png" alt=""><div class="roster-title"><p class="eyebrow">People</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
+      <div class="roster-controls"><label class="remember-device"><input type="checkbox" data-roster-no-guests><span>Exclude guests</span></label>${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive people</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div class="roster-layout"><div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div><aside id="roster-detail" class="dance-card roster-detail" aria-label="Member details" tabindex="-1"></aside></div></main>`;
     document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });
     void loadViewWildcards();
@@ -25,8 +25,8 @@ export function createRoster(host) {
     const pool = noGuests ? result.members.filter(member => !member.guest) : result.members;
     const members = pool.filter(matches);
     const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
-      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${pool.length}` : pool.length} ${pool.length === 1 && !query ? "member" : "members"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No members match that search.</p>'}
-        ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col" class="roster-more">Phone</th><th scope="col" class="roster-more">Mailing address</th></tr></thead><tbody>
+      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${pool.length}` : pool.length} ${pool.length === 1 && !query ? "person" : "people"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No people match that search.</p>'}
+        ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Name</th><th scope="col" class="roster-more">Phone</th><th scope="col" class="roster-more">Mailing address</th></tr></thead><tbody>
         ${members.map(member => `<tr data-action="roster-select" data-key="${esc(rosterKey(member))}"${rosterKey(member) === state.rosterSelected ? ' class="selected" aria-selected="true"' : ""}><td data-label="Member"><button type="button" class="roster-name-button"><strong>${esc(member.name)}</strong></button>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.guest ? ' <span class="roster-tag">guest</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
           <td data-label="Phone" class="roster-more">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
           <td data-label="Address" class="roster-address roster-more">${esc(member.address)}</td></tr>`).join("")}</tbody></table>` : ""}
@@ -45,7 +45,7 @@ export function createRoster(host) {
     const box = document.querySelector("#roster-detail");
     if (!box) return;
     const member = state.roster?.members.find(m => rosterKey(m) === state.rosterSelected);
-    if (!member) { box.hidden = !state.rosterSelected && isPhone(); box.innerHTML = '<p class="muted">Select a member to see their contact details.</p>'; return; }
+    if (!member) { box.hidden = !state.rosterSelected && isPhone(); box.innerHTML = '<p class="muted">Select a person to see their contact details.</p>'; return; }
     box.hidden = false;
     const phones = [["Home", member.homePhone], ["Work", member.workPhone], ["Cell", member.cellPhone]].filter(([, v]) => v)
       .map(([label, v]) => `<div class="roster-contact-line"><span class="roster-label">${label}</span> <a href="tel:${esc(v.replace(/[^\d+]/g, ""))}">${esc(v)}</a></div>`).join("");

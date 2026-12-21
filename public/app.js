@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+27e95cab877c";
+  const FRONTEND_VERSION = "1.0.1+ff1ad45d4272";
   const EXPECTED_BACKEND_VERSION = "1.0.1+55e64067b25e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-20", "My Own Dates and the Standby and Director lists have a search box: find dates with a given person."],
     ["2026-12-20", "The Roster lists registered guests, marked as guests, with an Exclude guests checkbox."],
     ["2026-12-19", "The Home Screen app now loads the latest version each time it opens."],
     ["2026-12-19", "Members can invite a guest by email; guests see only their dates and can cancel them."],
@@ -12,7 +13,7 @@
     ["2026-12-17", "Standby and Director views: click several dates to sign up or assign them all at once."],
     ["2026-12-16", "Administrators can manage the homepage slideshow: add pictures, phone versions, order and captions."],
     ["2026-12-15", "Administrators can edit the About text, using simple Markdown formatting."],
-    ["2026-12-15", "Reports shows what administrators did while acting for members."],
+    ["2026-12-15", "Reports shows what administrators did while acting for others."],
     ["2026-12-15", "Reports lists recent administrator changes, with who made each one."],
     ["2026-12-15", "Accounts lets administrators make a member an administrator or remove that access."],
     ["2026-12-14", "Profile can create a private calendar link that keeps your phone calendar up to date."],
@@ -78,7 +79,7 @@
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = null; state.csrfToken = null; state.user = null;
-    state.calendar = null; state.cards = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
+    state.calendar = null; state.cards = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.dateSearch = ""; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
@@ -160,14 +161,14 @@
     if (state.actingMemberId !== null && !state.calendar.members.some(member =>
       member.id === state.actingMemberId && member.active !== 0 && !member.guest && !wildcardById(member.id))) {
       state.actingMemberId = null;
-      toast("That member is no longer available. Scheduling has returned to Myself.");
+      toast("That person is no longer available. Scheduling has returned to Myself.");
     }
     const members = state.calendar.members.filter(member => member.active !== 0 && !member.guest && member.id !== state.user.id && !wildcardById(member.id));
     const selected = schedulingMember();
     container.innerHTML = `<label class="acting-identity"><span>Acting for</span><select data-acting="member" aria-label="Acting for">
       <option value="">Myself (${esc(state.user.name)})</option>${members.map(member => `<option value="${member.id}"${member.id === state.actingMemberId ? " selected" : ""}>${esc(member.name)} · #${member.id}</option>`).join("")}
       </select>${actingForMember() ? `<span class="acting-signed-in">Signed in as ${esc(state.user.name)}</span>` : ""}</label>`;
-    if (status && actingForMember()) status.innerHTML = `<section class="acting-context" role="status" aria-label="Administrator scheduling"><div><strong>Acting for ${esc(selected.name)}</strong><p>Registration and team controls below apply to this member. Signed in as ${esc(state.user.name)}. Changes are recorded.</p></div>${button("Return to myself", "acting-reset", "text-button")}</section>`;
+    if (status && actingForMember()) status.innerHTML = `<section class="acting-context" role="status" aria-label="Administrator scheduling"><div><strong>Acting for ${esc(selected.name)}</strong><p>Registration and team controls below apply to this person. Signed in as ${esc(state.user.name)}. Changes are recorded.</p></div>${button("Return to myself", "acting-reset", "text-button")}</section>`;
     container.querySelector("select").disabled = state.schedulingPending;
     if (restoreFocus && !state.schedulingPending) container.querySelector("select").focus();
   }
@@ -457,7 +458,7 @@ San Francisco, CA 94132
   // The calendar screen and its schedule panels live in calendar.mjs and panels.mjs and are loaded with the calendar.
   let calendar = null, panels = null;
   const calendarShell = () => calendar.shell();
-  const drawCalendar = () => calendar.draw();
+  const drawCalendar = () => { calendar.draw(); calendar.applySearch(); };
   const danceCard = () => calendar.danceCard();
   const paneView = () => calendar.paneView();
   function buildScreens(modules) {
@@ -571,7 +572,10 @@ San Francisco, CA 94132
     acceptIdentity(result);
     if (location.hash === "#calendar") route(); else location.hash = "#calendar";
   }
-  document.addEventListener("input", event => { if (event.target.matches("input[data-roster-search]")) rosterScreen?.draw(); });
+  document.addEventListener("input", event => {
+    if (event.target.matches("input[data-roster-search]")) rosterScreen?.draw();
+    if (event.target.matches("input[data-date-search]")) { state.dateSearch = event.target.value; calendar?.applySearch(); }
+  });
   document.addEventListener("change", event => {
     const actingSelect = event.target.closest('select[data-acting="member"]');
     if (actingSelect) {
@@ -622,7 +626,7 @@ San Francisco, CA 94132
     const { game, member, duty } = control.dataset, memberId = Number(member), gameId = Number(game);
     const other = memberId !== state.user.id;
     const body = other ? { memberId, revision: state.calendar.registrationRevisions?.[gameId], confirm: true } : {};
-    const who = state.calendar.members.find(m => m.id === memberId)?.name || "Member";
+    const who = state.calendar.members.find(m => m.id === memberId)?.name || "Person";
     const wildcard = wildcardById(Number(duty)), dutyLabel = wildcard?.type === "director" ? "director" : "standby";
     control.disabled = true;
     try {
@@ -815,7 +819,7 @@ San Francisco, CA 94132
     "duty-remove": async control => dutyChange(control, "remove"),
     "duty-assign": async control => {
       const select = control.closest("form")?.elements.memberId;
-      if (!select?.value) { toast("Choose a member first."); return; }
+      if (!select?.value) { toast("Choose a person first."); return; }
       control.dataset.member = select.value;
       await dutyChange(control, "add");
     },

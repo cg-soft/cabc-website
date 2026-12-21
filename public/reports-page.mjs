@@ -39,7 +39,7 @@ export function createReports(host) {
       return [esc(stamp.format(new Date(r.at))), `${esc(r.actor)} for ${esc(r.target)}`, `${what}${detail ? ` (${detail})` : ""}`];
     });
     const actingSection = section("acting", "Acting for activity", `${acting.length} action${acting.length === 1 ? "" : "s"}`,
-      `<p class="small-note">What administrators did while acting for a member: registrations, contact and email changes, and password resets. Newest first, up to 200 (Pacific time).</p>` +
+      `<p class="small-note">What administrators did while acting for someone else: registrations, contact and email changes, and password resets. Newest first, up to 200 (Pacific time).</p>` +
       table(["When", "Who", "Action"], actingRows, "No acting-for activity recorded yet."));
     shell(pairs + signIns + never + changes + actingSection);
     app.querySelectorAll("details.report").forEach(el => el.addEventListener("toggle", () => { if (el.open) open.add(el.dataset.report); else open.delete(el.dataset.report); }));

@@ -21,7 +21,7 @@ export function createAccounts(host) {
     if (state.user?.id !== userId) return;
     const admins = result.members.filter(member => member.active && member.role === "admin").length;
     openDialog("Deactivate a member", `<p>Select an account to review before making any changes. This does not delete past game records.</p>
-      <form id="deactivate-select-form"><label>Member<select name="memberId" aria-label="Member to deactivate" required><option value="">Choose a member</option>${result.members.map(member => {
+      <form id="deactivate-select-form"><label>Person<select name="memberId" aria-label="Person to deactivate" required><option value="">Choose a person</option>${result.members.map(member => {
         const last = member.active && member.role === "admin" && admins === 1;
         const suffix = !member.active ? " (inactive)" : last ? " (last active administrator)" : member.role === "admin" ? " (administrator)" : "";
         return `<option value="${member.id}" ${!member.active || last ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${esc(suffix)}${member.id === userId ? " (you)" : ""}</option>`;
