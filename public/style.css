@@ -656,3 +656,12 @@ dialog textarea[name="alt"]{width:100%;font:inherit}
 .date-search{margin:var(--space-3) 0}
 .search-hide{display:none!important}
 @media print{.date-search{display:none!important}}
+.network-graph{width:100%;height:auto;max-height:70vh;background:var(--white);border:1px solid var(--line);border-radius:8px;touch-action:manipulation}
+.network-graph line{stroke:#8d8a7d;stroke-opacity:.45}
+.network-graph circle{cursor:pointer}
+.network-graph circle:focus-visible{outline:3px solid #8a6d00;outline-offset:2px}
+.network-graph.has-selection line{stroke-opacity:.08}
+.network-graph.has-selection line.on{stroke:#111;stroke-opacity:.85}
+.network-graph circle.dim{opacity:.2}
+.network-caption{margin:var(--space-3) 0;min-height:1.5em}
+@media print{.network-page .network-graph{max-height:none}}

@@ -1,9 +1,11 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+ff1ad45d4272";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+55e64067b25e";
+  const FRONTEND_VERSION = "1.0.1+a85e6ddc2d9d";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+fcd1fd7d63a5";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
+    ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
     ["2026-12-20", "My Own Dates and the Standby and Director lists have a search box: find dates with a given person."],
     ["2026-12-20", "The Roster lists registered guests, marked as guests, with an Exclude guests checkbox."],
     ["2026-12-19", "The Home Screen app now loads the latest version each time it opens."],
@@ -115,7 +117,7 @@
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
     if (state.user?.role === "guest") return [option("calendar", "My dates"), option("cards", "Convention cards"), option("profile", "Profile"), option("about", "About")].join("");
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
+      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), option("network", "Partnership map"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -235,6 +237,7 @@
     else if (screen === "documents" && state.user) void renderDocuments();
     else if (screen === "profile" && state.user) void renderProfile();
     else if (screen === "roster" && state.user) void renderRoster();
+    else if (screen === "network" && state.user) void renderNetwork();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderAccounts(); }
     else if (screen === "slideshow" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderSlideshow(); }
     else if (screen === "reports" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderReports(); }
@@ -1125,6 +1128,10 @@ San Francisco, CA 94132
   let rosterScreen = null;
   const renderRoster = () => showScreen({ when: "#roster", failure: failureScreen("The roster could not be loaded. Reload the page and try again.", "roster-page", "roster-header"),
     load: async () => rosterScreen ||= (await importModule("roster.mjs")).createRoster({ state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, scrollToPane, loadViewWildcards }) });
+  // The Partnership map lives in network-page.mjs and is loaded the first time it is opened.
+  let networkScreen = null;
+  const renderNetwork = () => showScreen({ when: "#network", failure: failureScreen("The partnership map could not be loaded. Reload the page and try again.", "profile-page members-page", "members-header"),
+    load: async () => networkScreen ||= (await importModule("network-page.mjs")).createNetwork({ state, app, api, esc, button, header, viewControl, loadViewWildcards }) });
   window.addEventListener("pagehide", clearDocumentUrls);
   route();
 })();
