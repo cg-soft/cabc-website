@@ -24,7 +24,7 @@ export function createReports(host) {
     const period = `<label class="report-period">Period<select data-report-days aria-label="Sign-in period">${PERIODS.map(([n, label]) => `<option value="${n}"${n === logins.days ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
     const signIns = section("logins", "Sign-ins", `${logins.rows.length} in ${logins.days} day${logins.days === 1 ? "" : "s"}`,
       `${period}<p class="small-note">${logins.rows.length} sign-in${logins.rows.length === 1 ? "" : "s"} by ${logins.distinct} member${logins.distinct === 1 ? "" : "s"}, newest first (Pacific time).</p>` +
-      table(["When", "Member", "Email", "Device"], logins.rows.map(r => [esc(stamp.format(new Date(r.createdAt))), esc(r.name), esc(r.email), r.remembered ? "Remembered" : ""]), "No sign-ins in this period."));
+      table(["When", "Name", "Email"], logins.rows.map(r => [esc(stamp.format(new Date(r.createdAt))), esc(r.name), esc(r.email)]), "No sign-ins in this period."));
     const never = section("never", "Never signed in", `${nl.members.length} member${nl.members.length === 1 ? "" : "s"}`,
       `<p class="small-note">Active members with no recorded sign-in${nl.recordedSince ? ` (sign-ins are recorded since ${esc(day.format(new Date(nl.recordedSince)))})` : ""}.</p>` +
       table(["Member", "Email"], nl.members.map(m => [esc(m.name), esc(m.email)]), "Every active member has signed in."));
