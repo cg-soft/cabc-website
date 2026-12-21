@@ -7,7 +7,7 @@ export function createRoster(host) {
     document.title = "Roster | Chinese American Bridge Club";
     app.innerHTML = header(`<span class="identity">${esc(state.user.name)}</span>${viewControl()}${button("Log out", "logout", "quiet")}`, false, "roster-header") +
       `<main class="roster-page"><div class="roster-heading"><img class="print-logo" src="./club-logo.png" alt=""><div class="roster-title"><p class="eyebrow">Members</p><h1 class="visually-hidden">Club roster</h1><label class="roster-search"><span class="visually-hidden">Search the roster</span><input type="search" data-roster-search placeholder="Search name, email, phone or address" autocomplete="off" maxlength="80" aria-controls="roster-content"></label></div>
-      <div class="roster-controls">${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
+      <div class="roster-controls"><label class="remember-device"><input type="checkbox" data-roster-no-guests><span>Exclude guests</span></label>${state.user.role === "admin" ? '<label class="remember-device"><input type="checkbox" data-roster-inactive><span>Include inactive members</span></label>' : ""}${button("Print", "print-roster", "primary")}</div></div>
       <div class="roster-layout"><div id="roster-content" aria-live="polite" aria-busy="true"><p>Loading the roster…</p></div><aside id="roster-detail" class="dance-card roster-detail" aria-label="Member details" tabindex="-1"></aside></div></main>`;
     document.querySelector("input[data-roster-search]")?.focus({ preventScroll: true });
     void loadViewWildcards();
@@ -21,11 +21,13 @@ export function createRoster(host) {
     const matches = member => !query || [member.name, member.email, member.address, member.homePhone, member.workPhone, member.cellPhone]
       .some(value => String(value || "").toLowerCase().includes(query)) ||
       (digits.length >= 3 && [member.homePhone, member.workPhone, member.cellPhone].some(value => String(value || "").replace(/\D/g, "").includes(digits)));
-    const members = result.members.filter(matches);
+    const noGuests = document.querySelector("input[data-roster-no-guests]")?.checked;
+    const pool = noGuests ? result.members.filter(member => !member.guest) : result.members;
+    const members = pool.filter(matches);
     const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
-      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${result.members.length}` : result.members.length} ${result.members.length === 1 && !query ? "member" : "members"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No members match that search.</p>'}
+      container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${pool.length}` : pool.length} ${pool.length === 1 && !query ? "member" : "members"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No members match that search.</p>'}
         ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Member</th><th scope="col" class="roster-more">Phone</th><th scope="col" class="roster-more">Mailing address</th></tr></thead><tbody>
-        ${members.map(member => `<tr data-action="roster-select" data-key="${esc(rosterKey(member))}"${rosterKey(member) === state.rosterSelected ? ' class="selected" aria-selected="true"' : ""}><td data-label="Member"><button type="button" class="roster-name-button"><strong>${esc(member.name)}</strong></button>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
+        ${members.map(member => `<tr data-action="roster-select" data-key="${esc(rosterKey(member))}"${rosterKey(member) === state.rosterSelected ? ' class="selected" aria-selected="true"' : ""}><td data-label="Member"><button type="button" class="roster-name-button"><strong>${esc(member.name)}</strong></button>${member.role === "admin" ? ' <span class="roster-tag">administrator</span>' : ""}${member.guest ? ' <span class="roster-tag">guest</span>' : ""}${member.active ? "" : ' <span class="roster-tag">inactive</span>'}<div class="roster-email">${esc(member.email)}</div></td>
           <td data-label="Phone" class="roster-more">${phoneLine("Home", member.homePhone)}${phoneLine("Work", member.workPhone)}${phoneLine("Cell", member.cellPhone)}</td>
           <td data-label="Address" class="roster-address roster-more">${esc(member.address)}</td></tr>`).join("")}</tbody></table>` : ""}
         <p class="roster-printed">Chinese American Bridge Club · Printed ${esc(printed)} by ${esc(result.printedBy)} · Confidential: for club business only.</p>`;
@@ -56,7 +58,7 @@ export function createRoster(host) {
     }
     // Administrators can act for an active member or edit their details; both reuse the existing Acting for choice.
     const admin = state.user.role === "admin" && member.id != null && !self ? `<div class="roster-admin"><p class="eyebrow">Administrator</p>${member.active ? button("Act for this member", "roster-act-for", "quiet wide") : ""}${button("Edit details", "roster-edit-details", "quiet wide")}</div>` : "";
-    box.innerHTML = `<p class="eyebrow">Member</p><h2>${esc(member.name)}</h2>${member.role === "admin" ? '<span class="roster-tag">administrator</span> ' : ""}${member.active ? "" : '<span class="roster-tag">inactive</span>'}
+    box.innerHTML = `<p class="eyebrow">${member.guest ? "Guest" : "Member"}</p><h2>${esc(member.name)}</h2>${member.role === "admin" ? '<span class="roster-tag">administrator</span> ' : ""}${member.guest ? '<span class="roster-tag">guest</span> ' : ""}${member.active ? "" : '<span class="roster-tag">inactive</span>'}
       <div class="roster-contact-line"><a href="mailto:${esc(member.email)}">${esc(member.email)}</a></div>${phones}
       ${member.address ? `<div class="roster-contact-line roster-address">${esc(member.address)}</div>` : ""}
       ${!phones && !member.address ? '<p class="small-note">No phone or address on file.</p>' : ""}${find}${admin}`;

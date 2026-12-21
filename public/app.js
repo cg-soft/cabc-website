@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+9965426ee704";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+5f184553a1ae";
+  const FRONTEND_VERSION = "1.0.1+27e95cab877c";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+55e64067b25e";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-20", "The Roster lists registered guests, marked as guests, with an Exclude guests checkbox."],
     ["2026-12-19", "The Home Screen app now loads the latest version each time it opens."],
     ["2026-12-19", "Members can invite a guest by email; guests see only their dates and can cancel them."],
     ["2026-12-18", "About now has a Credits section listing the third-party software and fonts we use."],
@@ -581,6 +582,7 @@ San Francisco, CA 94132
       drawCalendar(); return;
     }
     if (event.target.closest("input[data-roster-inactive]")) { void rosterScreen?.load(); return; }
+    if (event.target.closest("input[data-roster-no-guests]")) { rosterScreen?.draw(); return; }
     if (event.target.closest("select[data-open-partner]")) {
       state.openPartnerId = event.target.value ? Number(event.target.value) : null;
       if (state.view === "open") drawCalendar();

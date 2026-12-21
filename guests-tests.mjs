@@ -68,9 +68,15 @@ test("guest accounts", async t => {
         assert.equal((await call(m, r, guestT, m === "POST" ? {} : undefined)).status, 403, `${m} ${r}`);
       assert.equal((await call("GET", "/profile", guestT)).status, 200);
     });
-    await t.test("the roster and reports leave guests out", async () => {
+    await t.test("the roster lists a registered guest, marked as one", async () => {
       const roster = await call("GET", "/roster", annT);
-      assert.equal(JSON.stringify(roster.body).includes("Gus Guest"), false);
+      const gus = roster.body.members.find(m => m.name === "Gus Guest");
+      assert.equal(gus.guest, true);
+      assert.equal(roster.body.members.filter(m => m.guest).length, 1);
+      assert.equal(roster.body.members.find(m => m.name === "QA Ann").guest, false);
+      db.prepare("UPDATE guest_accounts SET activated_at=NULL WHERE member_id=?").run(guestId);
+      assert.equal((await call("GET", "/roster", annT)).body.members.some(m => m.name === "Gus Guest"), false, "invited but not registered");
+      db.prepare("UPDATE guest_accounts SET activated_at=? WHERE member_id=?").run(new Date().toISOString(), guestId);
       assert.equal((await call("GET", "/calendar", annT)).body.members.find(m => m.id === guestId).guest, true);
     });
     await t.test("convention cards: a guest partners on a card but cannot create one", async () => {

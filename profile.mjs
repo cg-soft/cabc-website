@@ -62,10 +62,12 @@ export function auditRole(db, actor, target, action) {
   db.prepare("INSERT INTO metadata VALUES(?,?)").run(`role-audit:${now}:${target.id}:${randomBytes(4).toString("hex")}`,
     JSON.stringify({ at: now, action, actorId: actor?.id ?? null, actor: actor?.name ?? "command line", targetId: target.id, target: target.name }));
 }
+// Guests appear once they have registered (activated); an invited guest who has not yet registered stays off the roster.
 export function rosterRows(db, includeInactive = false) {
-  return db.prepare(`SELECT id,name,email,role,active,address,phone_home,phone_work,phone_cell FROM members
-    WHERE id NOT IN (SELECT member_id FROM guest_accounts)${includeInactive ? "" : " AND active=1"} ORDER BY active DESC,name COLLATE NOCASE,email`).all()
+  return db.prepare(`SELECT m.id,m.name,m.email,m.role,m.active,m.address,m.phone_home,m.phone_work,m.phone_cell,g.member_id IS NOT NULL AS guest
+    FROM members m LEFT JOIN guest_accounts g ON g.member_id=m.id
+    WHERE (g.member_id IS NULL OR g.activated_at IS NOT NULL)${includeInactive ? "" : " AND m.active=1"} ORDER BY m.active DESC,m.name COLLATE NOCASE,m.email`).all()
     .filter(row => !wildcardType(row.name))
-    .map(row => ({ id: row.id, name: row.name, email: row.email, role: row.role, active: row.active,
+    .map(row => ({ id: row.id, name: row.name, email: row.email, role: row.role, active: row.active, guest: Boolean(row.guest),
       address: row.address ?? "", homePhone: row.phone_home ?? "", workPhone: row.phone_work ?? "", cellPhone: row.phone_cell ?? "" }));
 }

@@ -173,3 +173,12 @@ test("the roster page has a search box that filters on the page and in print", (
   const draw = roster.slice(roster.indexOf("function draw()"), roster.indexOf("async function load()"));
   for (const field of ["member.name", "member.email", "member.address", "member.homePhone", "member.workPhone", "member.cellPhone"]) assert.ok(draw.includes(field), field);
 });
+
+test("the roster page marks guests and can exclude them", () => {
+  const roster = readFileSync(new URL("./public/roster.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
+  assert.match(roster, /data-roster-no-guests/);
+  assert.match(roster, /member\.guest \? ' <span class="roster-tag">guest<\/span>'/);
+  assert.match(roster, /result\.members\.filter\(member => !member\.guest\)/);
+  assert.match(source, /input\[data-roster-no-guests\]/);
+});
