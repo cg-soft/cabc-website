@@ -1,11 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+7e82399a472e";
+  const FRONTEND_VERSION = "1.0.1+df17e8a6a969";
   const EXPECTED_BACKEND_VERSION = "1.0.1+c74cc5682073";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
     ["2026-12-21", "Administrators can reactivate a deactivated person as a guest, then make them a member."],
-    ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
     ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
     ["2026-12-20", "My Own Dates and the Standby and Director lists have a search box: find dates with a given person."],
     ["2026-12-20", "The Roster lists registered guests, marked as guests, with an Exclude guests checkbox."],
