@@ -165,12 +165,11 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     ? db.prepare("INSERT OR REPLACE INTO metadata(key,value) VALUES(?,'1')").run(`online:${id}`)
     : db.prepare("DELETE FROM metadata WHERE key=?").run(`online:${id}`);
   const guestIds = () => wildcardMembers().filter(w => wildcardType(w.name) === "guest").map(w => w.id);
-  // Entries that pair a member with the shared -Guest- placeholder for one game.
-  function guestEntries(gameId) {
+  // Pairings with a guest on one game: the shared -Guest- placeholder or a named guest account.
+  function guestPairCount(gameId) {
     const ids = guestIds();
-    if (!ids.length) return [];
-    const marks = ids.map(() => "?").join(",");
-    return db.prepare(`SELECT * FROM entries WHERE game_id=? AND (partner_id IN (${marks}) OR member_id IN (${marks}))`).all(gameId, ...ids, ...ids);
+    return db.prepare(`SELECT count(*) AS n FROM entries e WHERE e.game_id=? AND e.partner_id IS NOT NULL AND
+      (e.partner_id IN (${ids.map(() => "?").join(",")}) OR EXISTS(SELECT 1 FROM guest_accounts g WHERE g.member_id=e.member_id))`).get(gameId, ...ids).n;
   }
   function gamePlan(id) {
     const current = { ...game(id), guests_allowed: guestsAllowed(id), online: isOnline(id) };
@@ -181,7 +180,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       return member && !wildcardType(member.name);
     }).length;
     return {
-      game: current, registrationCount, guestPairCount: guestEntries(id).filter(e => guestIds().includes(e.partner_id)).length, teamCount: new Set(teams.map(row => row.team_id)).size,
+      game: current, registrationCount, guestPairCount: guestPairCount(id), teamCount: new Set(teams.map(row => row.team_id)).size,
       revision: hashToken(JSON.stringify({ today: today(), game: current, entries, teams }))
     };
   }
@@ -718,20 +717,9 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         let gameType = plan.game.acbl_game_type;
         if (body.gameType !== undefined && body.gameType !== gameType) gameType = cleanGameType(body.gameType);
         db.prepare("UPDATE games SET name=?,date=?,time=?,acbl_game_type=? WHERE id=?").run(name, body.date, body.time, gameType, id);
-        let removedGuestPairs = 0;
-        if (allowGuests !== plan.game.guests_allowed) {
-          setGuestsAllowed(id, allowGuests);
-          if (!allowGuests) {
-            // Excluding guests unregisters every pairing with one (teams dissolve through their trigger).
-            const before = entrySnapshot(db, id);
-            const marks = guestIds();
-            const doomed = guestEntries(id);
-            removedGuestPairs = doomed.filter(e => marks.includes(e.partner_id)).length;
-            for (const e of doomed) db.prepare("DELETE FROM entries WHERE game_id=? AND member_id=?").run(id, e.member_id);
-            if (doomed.length) queueChanges(db, { game: { ...plan.game, name, date: body.date, time: body.time }, before, after: entrySnapshot(db, id), actor: user });
-          }
-        }
-        return { id, online, guestsAllowed: allowGuests, removedGuestPairs, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
+        // Excluding guests only stops new registrations. Existing pairings stay, including administrator exceptions.
+        if (allowGuests !== plan.game.guests_allowed) setGuestsAllowed(id, allowGuests);
+        return { id, online, guestsAllowed: allowGuests, name, date: body.date, time: body.time, eventType: plan.game.event_type, gameType };
       });
       return reply(200, result);
     } },

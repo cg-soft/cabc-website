@@ -1,6 +1,6 @@
 # Chinese American Bridge Club: calendar website
 
-A small members-only calendar for the club's Monday duplicate games. Members register alone or with a partner; administrators manage dates, members and documents. Plain HTML/CSS/JavaScript, a Node server and SQLite (`node:sqlite`). No build step and no runtime dependencies other than optional email.
+A small members-only calendar for the club's Monday duplicate games. Members register alone or with a partner and can invite guests to play with them; administrators manage dates, members and documents. Plain HTML/CSS/JavaScript, a Node server and SQLite (`node:sqlite`). No build step and no runtime dependencies other than optional email.
 
 Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviour specification: [FLOWS.md](FLOWS.md). Test and QA record: [QA.md](QA.md), [ACCEPTANCE.md](ACCEPTANCE.md).
 
@@ -18,6 +18,7 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 | Documents | Open and download PDFs shared with all members | Upload, replace, delete, choose visibility | |
 | Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), include inactive members on the roster | Bulk-import from CSV, merge duplicate accounts |
 | On behalf of others | | Acting for: register, cancel and form teams for any active member; assign `-Director-` | |
+| Guests | Invite a guest by email, resend the invitation, see their own guests | See all guests, make a registered guest a member, reactivate a deactivated person as a guest | |
 | Reports | | Reports page: pair frequency, sign-ins, never signed in, administrator changes, Acting for activity | `login-history`, `never-logged-in`, `pair-report` |
 | Maintenance | | | Database schema, backups, email worker, release stamping |
 
@@ -40,6 +41,19 @@ Administrators can make another active member an administrator, or remove that a
 - **Help and About.** Help has an illustrated sign-in and partner guide. About has the club details, a collapsed Website version panel and a dated list of recent changes.
 - **iPhone.** Safari, Share, Add to Home Screen, Open as Web App. It opens the calendar, needs a connection, and has its own sign-in separate from Safari: tick Remember this device inside the app. It checks the server on every open, so updates appear without re-adding it.
 
+## Guests
+
+A guest is someone outside the club who has their own sign-in and plays as a member's partner.
+
+- **Inviting.** A member chooses Invite a guest, enters a name and email address, and can pick up to 20 upcoming dates that admit guests. The member and guest are registered as partners on those dates. A date where the member planned to bring `-Guest-` is taken over by the named guest; a date where they already have another partner is skipped.
+- **Registering.** The guest is emailed a link, valid for 7 days, to choose a password and optionally add contact details. The member or an administrator can resend it until the guest registers. A member can send 10 invitations a day. Invitations need the email worker to be running.
+- **What guests can do.** See their own upcoming dates and partners, cancel a date (the member is told), edit their Profile, and open and edit convention cards they are an editor of. They cannot see the club calendar, roster, documents or partnership map, or create cards.
+- **What members see.** The roster lists registered guests with a guest tag; Exclude guests hides them.
+- **Guest policy per game.** Games admit guests unless an administrator turns off Guests allowed. Turning it off stops new guest registrations; pairings already made stay, and Edit game says how many. An administrator acting for a member can still register `-Guest-` as an exception.
+- **Becoming a member.** Once the guest has registered, an administrator can choose Make guest a member on Accounts.
+
+Guest accounts are separate from the `-Guest-` placeholder, which stands for an unnamed visitor and cannot sign in.
+
 ## Administrators
 
 Controls appear above the calendar after signing in as an administrator.
@@ -47,6 +61,7 @@ Controls appear above the calendar after signing in as an administrator.
 - **Add date / Edit game / Delete game.** Add a date with an optional name, Pacific start time (default 11:30) an event type (Pairs or Teams) and an ACBL game type: Club Game (default), Club Championship, Club Appreciation, Charity, STaC, Royal STaC, Club Membership Game, Junior Fund, Educational Foundation, Grass Roots FUNd, International Fund, Inter-Club Championship, Unit Championship or ACBL-wide Game. Edit changes name, date, time and ACBL game type, and keeps every registration. A game type other than Club Game shows as a tag on the calendar and in notices and calendar files. Delete shows the affected registrations and needs confirmation. Past games cannot be changed. Pairs or Teams is fixed at creation; the ACBL game type needs the game-types migration.
 - **Add member.** Creates an account with a password you pass on privately; the site does not email passwords. Placeholders (`-Guest-`, `-Standby-`, `-Unavailable-`, `-Director-`) are ordinary members with those exact names, created once through Add member. `-Director-` is needed before directors can be assigned.
 - **Deactivate member.** Review, then confirm. It signs the person out, blocks login and partner selection, and cancels registrations from today onward; past records and names stay. The last active administrator is protected, and password resets, promotion and imports never reactivate an account.
+- **Reactivate as guest.** The one way back for a deactivated person: they return as a guest with no administrator access, their old password stops working, and they are emailed a link to choose a new one. After they register, Make guest a member restores membership. Past games stay; cancelled registrations do not return.
 - **Profile of another member.** On Profile, choose "Profile of" and pick a member to edit their contact details, email notifications or password. A banner names the member. Changing a password needs your own password and a confirmation box, ends all of that member's sessions and does not force a change at next login. Each change on someone's behalf is logged (who, whom, which fields; never values or passwords).
 - **Roster.** Every member can open and print the active roster with email, phone numbers and mailing address, alphabetically by name as stored. Placeholders are left out. Administrators can tick Include inactive members to add the rest.
 - **Acting for.** Manage another active member's registration, partner or placeholder status and team without signing in as them. A banner names the target; your own password and document controls stay yours (Profile has its own member picker). Delegated changes are written to an audit table, and stale game reviews are rejected.

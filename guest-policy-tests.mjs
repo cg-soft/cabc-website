@@ -40,20 +40,28 @@ test("games can exclude guests", async t => {
       assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA)).status, 200);
     });
 
-    await t.test("clearing Guests allowed unregisters guest pairings and keeps real pairs", async () => {
+    await t.test("clearing Guests allowed keeps every pairing, including guests", async () => {
       assert.equal((await req(`/api/games/${open}/entry`, "POST", { partnerId: b }, await login("c@example.test"))).status, 200);
       const plan = (await req(`/api/games/${open}/manage`, "GET", undefined, admin)).body;
       assert.equal(plan.guestPairCount, 1);
+      const entries = () => db.prepare("SELECT member_id,partner_id FROM entries WHERE game_id=? ORDER BY member_id").all(open).map(r => ({ ...r }));
+      const before = entries();
+      assert.equal(before.length, 3);
       const patch = await req(`/api/games/${open}/manage`, "PATCH", { name: "Open", date: "2026-11-02", time: "11:30", guestsAllowed: false, revision: plan.revision }, admin);
       assert.equal(patch.status, 200);
-      assert.equal(patch.body.removedGuestPairs, 1);
-      const rows = db.prepare("SELECT member_id,partner_id FROM entries WHERE game_id=? ORDER BY member_id", ).all(open);
-      assert.deepEqual(rows.map(r => ({ ...r })), [{ member_id: b, partner_id: c }, { member_id: c, partner_id: b }]);
+      const rows = entries();
+      assert.deepEqual(rows.map(r => ({ ...r })), before);
+      assert.equal((await req(`/api/games/${open}/manage`, "GET", undefined, admin)).body.guestPairCount, 1);
+      // A named guest account counts as a guest pairing too.
+      db.prepare("INSERT INTO guest_accounts(member_id,invited_by,created_at) VALUES(?,?,?)").run(c, b, new Date().toISOString());
+      assert.equal((await req(`/api/games/${open}/manage`, "GET", undefined, admin)).body.guestPairCount, 2);
+      db.prepare("DELETE FROM guest_accounts WHERE member_id=?").run(c);
       const calendar = (await req("/api/calendar?month=2026-11", "GET", undefined, admin)).body;
       assert.equal(calendar.games.find(g => g.id === open).guests_allowed, false);
     });
 
     await t.test("registering with a guest is refused while guests are excluded, then works again", async () => {
+      assert.equal((await req(`/api/games/${open}/entry`, "DELETE", {}, tokenA)).status, 200);
       const refused = await req(`/api/games/${open}/entry`, "POST", { partnerId: guest }, tokenA);
       assert.equal(refused.status, 409);
       assert.match(refused.body.error, /does not admit guests/);

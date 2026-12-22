@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+4e50b6a2199d";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+76e4fe84d506";
+  const FRONTEND_VERSION = "1.0.1+7136e94e64e2";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+93bef211b231";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-22", "Turning off Guests allowed now keeps the guest pairs already registered."],
     ["2026-12-22", "Credits name the website's author and link to the source code on GitHub."],
     ["2026-12-21", "Administrators can reactivate a deactivated person as a guest, then make them a member."],
     ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
@@ -564,7 +565,7 @@ San Francisco, CA 94132
     } else {
       // Game Types edits in its detail pane; every other view keeps the dialog.
       const inline = Boolean(paneView()?.edit);
-      const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><label class="remember-device"><input type="checkbox" name="guestsAllowed"${game.guests_allowed === false ? "" : " checked"}><span>Guests allowed</span></label><label class="remember-device"><input type="checkbox" name="online"${game.online ? " checked" : ""}><span>Online game</span></label><p class="small-note">${plan.guestPairCount ? `Unchecking Guests allowed unregisters the ${plan.guestPairCount} pairing${plan.guestPairCount === 1 ? "" : "s"} with a guest and notifies those players. ` : ""}Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
+      const form = `${summary}<form id="edit-game-form" ${attrs}><label>Game name (optional)<input name="name" value="${esc(game.name)}" maxlength="80" autocomplete="off"></label><label>Date<input name="date" type="date" value="${game.date}" min="${state.calendar.today}" required></label><label>Start time (Pacific)<input name="time" type="time" value="${game.time}" required></label><label>ACBL game type${gameTypeSelect(game.acbl_game_type || "club-game")}</label><label class="remember-device"><input type="checkbox" name="guestsAllowed"${game.guests_allowed === false ? "" : " checked"}><span>Guests allowed</span></label><label class="remember-device"><input type="checkbox" name="online"${game.online ? " checked" : ""}><span>Online game</span></label><p class="small-note">${plan.guestPairCount ? `${plan.guestPairCount} pairing${plan.guestPairCount === 1 ? " with a guest stays" : "s with a guest stay"} registered even if Guests allowed is unchecked. ` : ""}Registrations, partnerships and teams stay with this game. Pairs or Teams is fixed, but the ACBL game type can change. Let registered players know about schedule changes; imported calendar files will not update automatically.</p><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save changes</button>${button("Cancel", inline ? "edit-cancel" : "close-dialog", "quiet wide")}<p class="dialog-danger">${button("Delete game…", "delete-from-edit", "text-button danger")}</p></form>`;
       if (!inline) { openDialog("Edit game", form); return; }
       state.pane.edit = { date: game.date, html: `${button("‹ Back to list", "edit-cancel", "back-link")}<h2>Edit game</h2>${form}` };
       drawCalendar();

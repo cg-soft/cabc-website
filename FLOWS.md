@@ -297,6 +297,7 @@
 - Placeholder accounts cannot sign in; sessions and preview bypass are refused with 401.
 - A member registers with a placeholder as a one-directional assignment (no reciprocal row), so many members can overbook the same placeholder in one game.
 - "-Guest-" completes a playing pair; "-Standby-" (member substitutes at the last moment) and "-Unavailable-" (member blocked from being chosen as partner) are member states, not pairs.
+- Unchecking Guests allowed on a game never removes a pairing. Edit game notes how many guest pairings stay. Members cannot add `-Guest-` or invite a guest to that date; an administrator acting for a member can still register `-Guest-`.
 - Standby and unavailable members cannot form teams; guests can, and two guest pairs may share one team with only real member IDs stored.
 - Registration and cancellation clean up legacy reciprocal placeholder-owned rows; calendar reads exclude them.
 - A "Show" selector above the calendar lists each placeholder's upcoming assignments across all future months, with jump buttons that select the game's month and date.
