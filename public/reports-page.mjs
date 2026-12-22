@@ -29,8 +29,8 @@ export function createReports(host) {
       `<p class="small-note">Active members with no recorded sign-in${nl.recordedSince ? ` (sign-ins are recorded since ${esc(day.format(new Date(nl.recordedSince)))})` : ""}.</p>` +
       table(["Member", "Email"], nl.members.map(m => [esc(m.name), esc(m.email)]), "Every active member has signed in."));
     const changes = section("roles", "Recent administrator changes", `${roleChanges.length} change${roleChanges.length === 1 ? "" : "s"}`,
-      `<p class="small-note">Promotions and demotions, newest first (Pacific time). Changes made on the server show “command line”.</p>` +
-      table(["When", "Change", "Member", "By"], roleChanges.map(r => [esc(stamp.format(new Date(r.at))), r.action === "promoted" ? "Made administrator" : "Removed administrator", esc(r.target), esc(r.actor)]), "No administrator changes recorded yet."));
+      `<p class="small-note">Administrator changes, guest promotions and reactivations, newest first (Pacific time). Changes made on the server show “command line”.</p>` +
+      table(["When", "Change", "Member", "By"], roleChanges.map(r => [esc(stamp.format(new Date(r.at))), ({ promoted: "Made administrator", demoted: "Removed administrator", "made member": "Made member", "reactivated as guest": "Reactivated as guest" })[r.action] || esc(r.action), esc(r.target), esc(r.actor)]), "No administrator changes recorded yet."));
     const WHAT = { "contact-details": "Changed contact details", "email-preferences": "Changed email preference", "password-reset": "Reset password",
       register: "Registered", cancel: "Cancelled registration", "form-team": "Formed a team", "leave-team": "Left a team" };
     const actingRows = acting.map(r => {

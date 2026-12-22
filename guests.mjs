@@ -159,6 +159,25 @@ export function promoteGuest(db, actor, guestId) {
   });
 }
 
+// Brings a deactivated person back as a guest, never straight to full membership: they keep no administrator
+// access, their old password stops working, and they get an invitation email to choose a new one. After they
+// register, an administrator can use Make guest a member. Past games stay; the cancelled future ones do not return.
+export function reactivateAsGuest(db, actor, memberId, now = Date.now()) {
+  return transaction(db, () => {
+    const row = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(memberId);
+    if (!row) throw new HttpError(404, "Person not found.");
+    if (row.active === 1) throw new HttpError(409, "This account is already active.");
+    if (wildcardType(row.name) || /^-.*-$/.test(row.name)) throw new HttpError(409, "Shared placeholder accounts cannot be reactivated.");
+    db.prepare("UPDATE members SET active=1,deactivated_at=NULL,deactivated_by=NULL,role='member',password=? WHERE id=?").run(passwordHash(randomBytes(32).toString("hex")), memberId);
+    db.prepare("DELETE FROM sessions WHERE member_id=?").run(memberId);
+    db.prepare("DELETE FROM guest_accounts WHERE member_id=?").run(memberId);
+    db.prepare("INSERT INTO guest_accounts(member_id,invited_by,created_at) VALUES(?,?,?)").run(memberId, actor.id, new Date(now).toISOString());
+    queueInviteMail(db, row, actor, newInvite(db, memberId, actor.id, now), now);
+    auditRole(db, actor, row, "reactivated as guest");
+    return { ok: true, name: row.name, email: row.email };
+  });
+}
+
 // Preview databases only: a sample guest, already registered and invited by the sample member to the next two dates.
 export function previewGuest(db, today) {
   const inviter = db.prepare("SELECT id FROM members WHERE email='member@preview.invalid'").get();

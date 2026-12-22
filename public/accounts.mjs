@@ -9,7 +9,8 @@ export function createAccounts(host) {
       <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
       <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section>
       <section class="profile-section"><h2>Administrator access</h2><p class="small-note">Make a member an administrator, or remove that access. You cannot remove your own, and the last administrator always stays.</p>${button("Change administrator access", "change-role", "primary")}</section>
-      <section class="profile-section"><h2>Guests</h2><p class="small-note">Members invite guests from Invite a guest. Make a registered guest a full member here.</p>${button("Make guest a member", "make-member", "primary")}</section></main>`;
+      <section class="profile-section"><h2>Guests</h2><p class="small-note">Members invite guests from Invite a guest. Make a registered guest a full member here.</p>${button("Make guest a member", "make-member", "primary")}</section>
+      <section class="profile-section"><h2>Reactivate</h2><p class="small-note">Bring a deactivated person back as a guest. They get an email to choose a new password; then make them a member above.</p>${button("Reactivate as guest", "reactivate-guest", "primary")}</section></main>`;
     void loadViewWildcards();
   }
   function addMember() {
@@ -52,6 +53,26 @@ export function createAccounts(host) {
       : `<p>There are no guests.</p>${button("Close", "close-dialog", "quiet wide")}`);
     dialog.querySelector("select, button")?.focus();
   }
+  async function chooseReactivation() {
+    const userId = state.user?.id;
+    const result = await api("/members/manage");
+    if (state.user?.id !== userId) return;
+    const people = result.members.filter(member => !member.active && !/^-.*-$/.test(member.name));
+    openDialog("Reactivate as guest", people.length ? `<p>Select a deactivated person. They return as a guest, with no administrator access.</p>
+      <form id="reactivate-select-form"><label>Person<select name="memberId" aria-label="Person to reactivate" required><option value="">Choose a person</option>${people.map(member => `<option value="${member.id}">${esc(member.name)} · ${esc(member.email)}</option>`).join("")}</select></label>
+      <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review change</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`
+      : `<p>There are no deactivated people.</p>${button("Close", "close-dialog", "quiet wide")}`);
+    dialog.querySelector("select, button")?.focus();
+  }
+  function reviewReactivation(form, fields) {
+    const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
+    if (!option) throw new Error("Choose a person.");
+    const [name, email] = option.textContent.split(" · ");
+    openDialog("Reactivate as guest", `<div class="deactivate-summary"><p><strong>${esc(name)}</strong></p><p>${esc(email)}</p></div>
+      <p>The account is switched back on as a guest. The old password stops working and an invitation email lets them choose a new one. Cancelled future registrations do not return. After they register, use Make guest a member.</p>
+      <form id="reactivate-confirm-form" data-member="${esc(fields.memberId)}" data-name="${esc(name)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Reactivate as guest</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+    dialog.querySelector('#reactivate-confirm-form [data-action="close-dialog"]').focus();
+  }
   function reviewGuest(form, fields) {
     const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
     if (!option || option.disabled) throw new Error("Choose a registered guest.");
@@ -89,6 +110,11 @@ export function createAccounts(host) {
     if (form.id === "member-form") { await api("/members", "POST", fields); dialog.close(); await loadCalendar(); toast("Member created. Share their credentials privately."); }
     if (form.id === "role-select-form") reviewRole(form, fields);
     if (form.id === "guest-select-form") reviewGuest(form, fields);
+    if (form.id === "reactivate-select-form") reviewReactivation(form, fields);
+    if (form.id === "reactivate-confirm-form") {
+      await api(`/members/${form.dataset.member}/reactivate`, "POST", { confirm: true });
+      dialog.close(); toast(`${form.dataset.name} is back as a guest. An invitation email is on its way.`);
+    }
     if (form.id === "guest-confirm-form") {
       await api(`/guests/${form.dataset.member}/promote`, "POST", { confirm: true });
       dialog.close(); toast(`${form.dataset.name} is now a member.`);
@@ -122,5 +148,5 @@ export function createAccounts(host) {
     dialog.querySelectorAll('[data-action="close-dialog"]').forEach(control => { control.disabled = false; });
     if (submitButton.isConnected) submitButton.textContent = "Deactivate member";
   }
-  return { render, addMember, chooseRole, chooseGuest, chooseDeactivation, review, submit, settle };
+  return { render, addMember, chooseRole, chooseGuest, chooseReactivation, chooseDeactivation, review, submit, settle };
 }

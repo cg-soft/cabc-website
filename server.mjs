@@ -8,7 +8,7 @@ import { PDF_ASSETS } from "./pdf-assets.mjs";
 import { createDocumentHandler } from "./documents.mjs";
 import { createCardHandler } from "./convention-cards.mjs";
 import { createSlideHandler } from "./slides.mjs";
-import { previewGuest, isGuest, inviteGuest, resendInvite, listGuests, guestDates, inviteInfo, acceptInvite, promoteGuest } from "./guests.mjs";
+import { previewGuest, isGuest, inviteGuest, resendInvite, listGuests, guestDates, inviteInfo, acceptInvite, promoteGuest, reactivateAsGuest } from "./guests.mjs";
 import { registeredGamesCalendar } from "./icalendar.mjs";
 import { partnershipGraph } from "./partnership-graph.mjs";
 import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
@@ -367,6 +367,11 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       admin(user);
       if (body.confirm !== true) throw new HttpError(400, "Confirm making this guest a member.");
       return reply(200, promoteGuest(db, user, Number(match[1])));
+    } },
+    { methods: ["POST"], path: /^\/api\/members\/(\d+)\/reactivate$/, run: async ({ body, match, user, reply }) => {
+      admin(user);
+      if (body.confirm !== true) throw new HttpError(400, "Confirm reactivating this person as a guest.");
+      return reply(200, reactivateAsGuest(db, user, Number(match[1])));
     } },
     { methods: ["GET"], path: "/api/guest/dates", run: async ({ user, reply }) => reply(200, { dates: guestDates(db, user.id, today()) }) },
     { methods: ["GET"], path: "/api/guest-invite", public: true, run: async ({ req, url, reply }) => {
