@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+4674be8edb21";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+c74cc5682073";
+  const FRONTEND_VERSION = "1.0.1+4e50b6a2199d";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+76e4fe84d506";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-22", "Credits name the website's author and link to the source code on GitHub."],
     ["2026-12-21", "Administrators can reactivate a deactivated person as a guest, then make them a member."],
     ["2026-12-20", "Partnership map: an anonymous picture of who partners with whom, in clusters."],
     ["2026-12-20", "My Own Dates and the Standby and Director lists have a search box: find dates with a given person."],
@@ -346,7 +347,8 @@
       <ul class="change-list">${WEBSITE_CHANGES.map(([date, summary]) => `<li><time datetime="${esc(date)}">${esc(date)}</time><span>${esc(summary)}</span></li>`).join("")}</ul>
       </div></details>
       <details class="version-panel credits-panel" aria-labelledby="credits-heading"><summary id="credits-heading">Credits</summary><div class="version-content">
-      <p class="changes-note">This website is built with the following third-party software and material. Thank you to their authors.</p>
+      <p class="credits-author">Website by Christian Goetze. The <a href="https://github.com/cg-soft/cabc-website" target="_blank" rel="noopener noreferrer">source code is on GitHub</a>, under the MIT License.</p>
+      <p class="changes-note">It is built with the following third-party software and material. Thank you to their authors.</p>
       <ul class="credits-list">${CREDITS.map(([name, use, license, url]) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span>${esc(use)}. License: ${esc(license)}.</span></li>`).join("")}</ul>
       </div></details>
       <div class="small-note">The homepage currently uses illustrative photographs, not photographs of the club’s venue.</div></main>`;

@@ -8,7 +8,7 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 
 | | Members | Administrators (in the browser) | Command line only (operator) |
 |---|---|---|---|
-| Account | Sign in, optionally remember this device; Profile (contact details, email notifications, password); print the member roster; Help; About | Everything members can do, plus the Profile of any active member | Create first administrator, reset a forgotten password, promote, demote |
+| Account | Sign in, optionally remember this device; Profile (contact details, email notifications, password); print the member roster; Help; About | Everything members can do, plus the Profile of any active member; make or remove administrators | Create first administrator, reset a forgotten password |
 | Calendar | Register alone or with a partner, cancel own registration, see all pairs and teams for a date | Add, edit and delete games (Pairs or Teams, plus an editable ACBL game type) | |
 | Show selector | All members, My Own Dates, `-Guest-`, `-Standby-`, `-Unavailable-`, `-Director-` schedules | | |
 | Teams | Combine two complete pairs on a Teams date; leave a team | | |
@@ -16,10 +16,10 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 | Documents | Open and download PDFs shared with all members | Upload, replace, delete, choose visibility | |
 | Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), include inactive members on the roster | Bulk-import from CSV, merge duplicate accounts |
 | On behalf of others | | Acting for: register, cancel and form teams for any active member; assign `-Director-` | |
-| Reports | | | Login history, pair frequency |
+| Reports | | Reports page: pair frequency, sign-ins, never signed in, administrator changes, Acting for activity | `login-history`, `never-logged-in`, `pair-report` |
 | Maintenance | | | Database schema, backups, email worker, release stamping |
 
-Administrator status is never changed from the website: promotion and demotion are command-line only.
+Administrators can make another active member an administrator, or remove that access, under Accounts. Nobody can remove their own access or that of the last active administrator. The command line's `promote` and `demote` do the same job when needed.
 
 ## Members
 
@@ -72,3 +72,9 @@ With the `npm run` shortcuts (`members:import`, `contacts:import`), put a bare `
 - Cancelled registrations leave no record, except changes made through Acting for (audit log). Reports count only registrations still in the database.
 - Login throttling is per process and per IP. There is no multi-factor sign-in and no forced password change.
 - The slideshow shows two photo collages made from club photos.
+
+## License
+
+The code and technical documentation are released under the [MIT License](LICENSE), copyright (c) 2026 Christian Goetze.
+
+The license does not cover the Chinese American Bridge Club's name or logo, the app icons, the photos and slides, the club's About text, or the screenshots of the site. Bundled third-party material keeps its own terms; see [THIRD-PARTY.md](THIRD-PARTY.md).

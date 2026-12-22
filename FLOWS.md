@@ -10,15 +10,19 @@
 - Keep supplied member names as approved, but strip the browser chrome and
   example login field values. Never serve the source PDF or unedited images.
 
-## Command-line-only administrator demotion
-- Administrator and member calendars have no Manage administrator access
-  control. No browser demotion handler or API endpoint remains; direct calls
-  to the old endpoint cannot change roles, even with an administrator session.
-- `node manage.mjs demote` uses the configured DB_PATH and an interactive
-  terminal. Enter the email, review name/email and type DEMOTE to confirm.
+## Administrator promotion and demotion
+- On Accounts, an administrator chooses a member, reviews the change and
+  confirms it to make them an administrator or remove that access.
+- Promotion applies at once. A demoted member is signed out on every device.
+- Refuse removing your own access or that of the last active administrator, and
+  refuse guest, inactive and placeholder accounts. Only administrators can
+  change roles, and each change is listed under Reports.
+- `node manage.mjs demote` remains as a command-line fallback. It uses the
+  configured DB_PATH and an interactive terminal. Enter the email, review
+  name/email and type DEMOTE to confirm.
 - Preserve accounts/passwords/active status/schedules/teams/documents and
-  notification records. Revoke only the demoted account's sessions, including
-  remembered devices. Already-regular accounts are unchanged successes.
+  notification records. The command revokes only the demoted account's sessions,
+  including remembered devices. Already-regular accounts are unchanged successes.
 - Protect the last active real administrator, including simultaneous commands;
   inactive/placeholder admins do not count as a remaining sign-in account.
 - Test cancelled, missing, blank, injected and stale targets, noninteractive
@@ -26,7 +30,7 @@
   sign-in. Promotion/reset/init keep working.
 - Recheck the existing public pages, both calendar roles, Acting for, schedule
   tables/jumps, pair/team cards, Documents/export and account/game dialogs at
-  desktop and 375px. About history describes command-line-only demotion.
+  desktop and 375px.
 
 ## About recent changes
 - Beneath the Website version disclosure, show an independent Recent changes
