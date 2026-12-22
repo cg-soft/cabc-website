@@ -1,4 +1,7 @@
 @charset "UTF-8";
+/* Every unfold header: keeps the built-in triangle (display:list-item), a pointer, a finger-sized target and a focus outline. Areas set only text and spacing. */
+summary{display:list-item;cursor:pointer;min-height:44px;align-content:center}
+summary:focus-visible{outline:2px solid var(--green);outline-offset:4px}
 .help-page{max-width:780px;margin:auto;padding:clamp(2rem,5vw,4rem) var(--space-6) var(--space-16)}
 .help-intro{border-bottom:1px solid var(--line);padding-bottom:var(--space-6)}
 .help-intro h1{font-size:clamp(2rem,5vw,3rem);margin-bottom:var(--space-3)}
@@ -11,7 +14,7 @@
 .help-step h3{margin:.16rem 0 .2rem;font-size:var(--text-base)}
 .help-step-copy p{color:var(--muted);font-size:var(--text-sm)}
 .help-shot{grid-column:2;min-width:0}
-.help-shot summary{cursor:pointer;min-height:44px;align-content:center;color:var(--green);font-size:var(--text-sm);font-weight:700;width:fit-content}
+.help-shot summary{color:var(--green);font-size:var(--text-sm);font-weight:700;width:fit-content}
 .help-shot-open,.help-shot[open] .help-shot-closed{display:none}
 .help-shot[open] .help-shot-open{display:inline}
 .help-shot img{display:block;width:min(100%,600px);height:auto;border:1px solid var(--line);border-radius:5px;margin:.25rem 0}
@@ -51,7 +54,7 @@
 .pdf-sheet{width:max-content;min-width:100%;padding:var(--space-4);display:flex;justify-content:center;align-items:flex-start}
 .pdf-sheet canvas{display:block;max-width:none;background:#fff;box-shadow:0 1px 6px #0002;flex-shrink:0}
 .pdf-page-text{padding:var(--space-4);border-top:1px solid var(--line)}
-.pdf-page-text summary{cursor:pointer;color:var(--green);font-size:var(--text-sm);font-weight:600}
+.pdf-page-text summary{color:var(--green);font-size:var(--text-sm);font-weight:600}
 .pdf-page-text div{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:var(--space-4);font-size:var(--text-base)}
 @media(max-width:480px){.pdf-reader-toolbar{gap:var(--space-2);padding:var(--space-3)}.pdf-reader-toolbar button{padding:var(--space-2)}.pdf-reader-toolbar .pdf-zoom-label{width:100%;margin-left:0}}
 .documents-header nav{flex-wrap:wrap}#document-form textarea{width:100%;resize:vertical;font:inherit;border:1px solid var(--line);border-radius:4px;padding:.75rem;background:var(--white);color:var(--ink)}
@@ -172,8 +175,7 @@ figcaption{position:absolute;bottom:var(--space-8);left:clamp(var(--space-5),4vw
 .about-contact dd{margin:0;overflow-wrap:anywhere}
 .about-contact a{color:var(--green);text-decoration:underline;text-underline-offset:.2em}
 .version-panel{margin-top:var(--space-8);padding:var(--space-6);border:1px solid var(--line);border-radius:5px;background:var(--white)}
-.version-panel summary{font-family:var(--font-body);font-size:var(--text-base);font-weight:600;line-height:1.5;cursor:pointer}
-.version-panel summary:focus-visible{outline:2px solid var(--green);outline-offset:5px}
+.version-panel summary{font-family:var(--font-body);font-size:var(--text-base);font-weight:600;line-height:1.5}
 .version-content{padding-top:var(--space-5)}
 .version-panel dl{margin:0;font-size:var(--text-sm)}
 .version-panel dl>div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:var(--space-3);margin-top:var(--space-3)}
@@ -567,8 +569,9 @@ dialog .small-note{margin-bottom:var(--space-5)}
   .calendar-layout>aside.dance-card,.roster-layout>.roster-detail{position:sticky;top:112px;max-height:calc(100vh - 128px);overflow-y:auto;overscroll-behavior:contain}
 }
 .report{border:1px solid var(--line);border-radius:8px;background:var(--white);margin-bottom:var(--space-4)}
-.report>summary{display:flex;justify-content:space-between;gap:var(--space-4);align-items:baseline;padding:var(--space-4) var(--space-5);cursor:pointer;font-weight:600;font-size:var(--text-lg)}
-.report-count{font-size:.875rem;font-weight:400;color:var(--muted)}
+.report>summary{padding:var(--space-4) var(--space-5);font-weight:600;font-size:var(--text-lg)}
+.report>summary::after{content:"";display:block;clear:both}
+.report-count{float:right;margin-left:var(--space-4);font-size:.875rem;font-weight:400;color:var(--muted)}
 .report-body{padding:0 var(--space-5) var(--space-5)}
 .report-body>.small-note{margin:0 0 var(--space-3)}
 .report-period{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-3);font-size:.875rem}
@@ -627,7 +630,7 @@ dialog textarea[name="alt"]{width:100%;font:inherit}
 .cc-buttons{display:flex;gap:var(--space-2);margin:0;align-items:center}
 .cc-buttons .button,.cc-buttons button{padding:.35rem .8rem;font-size:var(--text-sm);min-height:2.25rem;display:inline-flex;align-items:center}
 .cc-new{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-3) var(--space-4);margin:var(--space-4) 0}
-.cc-new summary{cursor:pointer;font-weight:600}
+.cc-new summary{font-weight:600}
 .cc-new-body{display:grid;gap:var(--space-3);margin-top:var(--space-3);max-width:28rem}
 .cc-form-buttons{display:flex;gap:var(--space-3);flex-wrap:wrap;margin:0}
 .cc-dup{flex:1 1 100%;margin:0;border:0;border-radius:0;background:none;padding:0}
@@ -635,7 +638,7 @@ dialog textarea[name="alt"]{width:100%;font:inherit}
 .cc-back{font-weight:600}
 .cc-head h1{margin:0 0 var(--space-1);overflow-wrap:anywhere}
 .cc-share{border:1px solid var(--line);border-radius:8px;background:var(--white);padding:var(--space-3) var(--space-4);margin:var(--space-3) 0}
-.cc-share summary{cursor:pointer;font-weight:600}
+.cc-share summary{font-weight:600}
 .cc-editors{margin:var(--space-2) 0;padding-left:1.2rem}
 .cc-add{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin:var(--space-2) 0 0}
 .card-frame{display:block;width:100%;height:calc(100dvh - 1rem);min-height:32rem;border:1px solid var(--line);border-radius:8px;background:#f5f3ef}
