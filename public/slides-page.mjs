@@ -53,10 +53,10 @@ export function createSlides(host) {
         <div class="slide-thumbs"><img src="${wide}" alt="${esc(s.alt)}">${phone ? `<img class="slide-thumb-phone" src="${phone}" alt="Phone version of this picture">` : ""}</div>
         <div class="slide-info"><p><strong>${esc(s.caption || "No caption")}</strong>${s.active ? "" : ' <span class="slide-badge">Hidden</span>'}</p>
           <p class="small-note">${i + 1} of ${slides.length} · ${s.hasPortrait ? "Has a phone version" : "No phone version"} · ${s.contain ? "Whole picture shown" : "Fills the screen"}</p>
-          <p class="slide-buttons">${small("Move up", "slide-up", s.id, i === 0)}${small("Move down", "slide-down", s.id, i === slides.length - 1)}${small("Edit", "slide-edit", s.id)}${small(s.active ? "Hide" : "Show", "slide-toggle", s.id)}${small("Delete", "slide-delete", s.id)}</p></div></li>`;
+          <p class="slide-buttons">${small("Move up", "slide-up", s.id, i === 0)}${small("Move down", "slide-down", s.id, i === slides.length - 1)}${small("Edit", "slide-edit", s.id)}${small(s.active ? "Hide" : "Unhide", "slide-toggle", s.id)}${small("Delete", "slide-delete", s.id)}</p></div></li>`;
     }));
     shell(`<section class="profile-section"><h2>Homepage pictures</h2><p class="small-note">These pictures rotate on the public homepage, in this order. Add a separate phone picture for a tall crop on iPhones. ${slides.length} of ${max} used.</p>
-      ${button("Add a slide", "slide-add", "primary")}</section>
+      ${button("Add a slide", "slide-add", "primary")} ${button("Show", "show-slideshow", "quiet")}</section>
       ${slides.length ? `<ol class="slide-list">${cards.join("")}</ol>` : '<p class="small-note">No slides are saved, so the homepage shows the built-in pictures. Add a slide to replace them.</p>'}`);
     void loadViewWildcards();
   }
@@ -64,10 +64,10 @@ export function createSlides(host) {
     const userId = state.user?.id;
     try {
       const result = await api("/slides?all=1");
-      if (state.user?.id !== userId || location.hash !== "#slideshow") return;
+      if (state.user?.id !== userId || location.hash !== "#slideshow/edit") return;
       slides = result.slides; max = result.max; state.slides = undefined; await draw();
     } catch (error) {
-      if (state.user?.id === userId && location.hash === "#slideshow") shell(`<p class="form-error" role="alert">${esc(error.message || "The slideshow could not be loaded.")}</p>`);
+      if (state.user?.id === userId && location.hash === "#slideshow/edit") shell(`<p class="form-error" role="alert">${esc(error.message || "The slideshow could not be loaded.")}</p>`);
     }
   }
   function render() { shell('<p class="small-note" role="status">Loading slides…</p>'); void load(); }

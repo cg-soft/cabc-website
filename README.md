@@ -15,6 +15,7 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 | Export | Download own upcoming games as `.ics` | | |
 | Convention cards | Create, duplicate and edit own cards; read any pair's card from a dance card | Edit or delete any card, change its partner | |
 | Partnership map | View the anonymous map | | |
+| Slideshow | Watch the homepage pictures full screen | Add, edit, order, hide and delete pictures | |
 | Documents | Open and download PDFs shared with all members | Upload, replace, delete, choose visibility | |
 | Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), include inactive members on the roster | Bulk-import from CSV, merge duplicate accounts |
 | On behalf of others | | Acting for: register, cancel and form teams for any active member; assign `-Director-` | |
@@ -47,7 +48,7 @@ A guest is someone outside the club who has their own sign-in and plays as a mem
 
 - **Inviting.** A member chooses Invite a guest, enters a name and email address, and can pick up to 20 upcoming dates that admit guests. The member and guest are registered as partners on those dates. A date where the member planned to bring `-Guest-` is taken over by the named guest; a date where they already have another partner is skipped.
 - **Registering.** The guest is emailed a link, valid for 7 days, to choose a password and optionally add contact details. The member or an administrator can resend it until the guest registers. A member can send 10 invitations a day. Invitations need the email worker to be running.
-- **What guests can do.** See their own upcoming dates and partners, cancel a date (the member is told), edit their Profile, and open and edit convention cards they are an editor of. They cannot see the club calendar, roster, documents or partnership map, or create cards.
+- **What guests can do.** See their own upcoming dates and partners, cancel a date (the member is told), edit their Profile, watch the slideshow, and open and edit convention cards they are an editor of. They cannot see the club calendar, roster, documents or partnership map, or create cards.
 - **What members see.** The roster lists registered guests with a guest tag; Exclude guests hides them.
 - **Guest policy per game.** Games admit guests unless an administrator turns off Guests allowed. Turning it off stops new guest registrations; pairings already made stay, and Edit game says how many. An administrator acting for a member can still register `-Guest-` as an exception.
 - **Becoming a member.** Once the guest has registered, an administrator can choose Make guest a member on Accounts.

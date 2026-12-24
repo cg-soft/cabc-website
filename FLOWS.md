@@ -372,6 +372,7 @@
 
 ## Existing flows to preserve
 - Director assignment: a signed-in administrator can select -Director- in the registration form, for themselves or through Acting for. A regular member cannot select it and the server rejects a direct registration request. Both roles can open the Director Schedule using Show and see the director separately on the dance card for pairs and teams.
+- Slideshow view: every member and guest chooses Slideshow in the View menu and sees the homepage pictures full screen; Exit returns to the last calendar view (a guest returns to My dates). Administrators also get Edit, which opens the editing page, and Show there returns.
 - Home: About, Help and Login work; the slideshow advances through the CABC 65 collage and the second club collage, wraps to the first slide, and respects keyboard pause and reduced motion. Each collage stays fully in frame at 375px and on desktop and has its own caption rather than the stock-photo label.
 - About: approved club copy and address, collapsed version details; Home and Login return correctly.
 - Login: invalid credentials show an error; member/admin preview login opens the calendar.

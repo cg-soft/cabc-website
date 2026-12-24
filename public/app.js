@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+47ce9435f122";
+  const FRONTEND_VERSION = "1.0.1+83f3e8e75b10";
   const EXPECTED_BACKEND_VERSION = "1.0.1+93bef211b231";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-24", "Everyone signed in can now watch the slideshow from the View menu."],
     ["2026-12-24", "Credits now mention that Perplexity Computer helped build the website."],
     ["2026-12-22", "Turning off Guests allowed now keeps the guest pairs already registered."],
     ["2026-12-22", "Credits name the website's author and link to the source code on GitHub."],
@@ -113,14 +114,15 @@
   const currentView = () => {
     const screen = location.hash.slice(1);
     if (screen.startsWith("cards/")) return "cards";
+    if (screen === "slideshow/edit") return "slideshow";
     if (screen !== "calendar") return screen;
     return typeof state.view === "string" ? state.view : state.view ? `w${state.view}` : "calendar";
   };
   const viewOptions = () => {
     const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
-    if (state.user?.role === "guest") return [option("calendar", "My dates"), option("cards", "Convention cards"), option("profile", "Profile"), option("about", "About")].join("");
+    if (state.user?.role === "guest") return [option("calendar", "My dates"), option("cards", "Convention cards"), option("slideshow", "Slideshow"), option("profile", "Profile"), option("about", "About")].join("");
     return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), option("network", "Partnership map"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("slideshow", "Slideshow"), option("reports", "Reports")] : []), option("about", "About")].join("");
+      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), option("network", "Partnership map"), option("slideshow", "Slideshow"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("reports", "Reports")] : []), option("about", "About")].join("");
   };
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
@@ -221,7 +223,7 @@
     clearInterval(slideTimer);
     if (dialog.open) dialog.close();
     const screen = location.hash.slice(1) || "home";
-    document.body.className = screen === "home" ? "home" : "";
+    document.body.className = screen === "home" || (screen === "slideshow" && state.user) ? "home" : "";
     if (screen.startsWith("email-opt-out/")) renderEmailOptOut(screen.slice("email-opt-out/".length));
     else if (screen === "email-opted-out") {
       document.title = "Email preferences | Chinese American Bridge Club";
@@ -232,7 +234,7 @@
     else if (screen === "about") renderAbout();
     else if (screen === "help") renderHelp();
     else if (screen.startsWith("welcome/")) void renderGuestPage("renderWelcome", screen.slice(8));
-    else if (state.user?.role === "guest" && !/^(calendar|cards|cards\/\d+|profile|about|help)$/.test(screen)) { location.hash = "#calendar"; return; }
+    else if (state.user?.role === "guest" && !/^(calendar|cards|cards\/\d+|slideshow|profile|about|help)$/.test(screen)) { location.hash = "#calendar"; return; }
     else if (screen === "calendar" && state.user?.role === "guest") void renderGuestPage("renderDates");
     else if (screen === "guests" && state.user) void renderGuestPage("renderInvite");
     else if (screen === "calendar" && state.user) renderCalendar();
@@ -242,7 +244,8 @@
     else if (screen === "roster" && state.user) void renderRoster();
     else if (screen === "network" && state.user) void renderNetwork();
     else if (screen === "members" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderAccounts(); }
-    else if (screen === "slideshow" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderSlideshow(); }
+    else if (screen === "slideshow" && state.user) renderSlideshowView();
+    else if (screen === "slideshow/edit" && state.user) { if (state.user.role !== "admin") { location.hash = "#slideshow"; return; } void renderSlideshow(); }
     else if (screen === "reports" && state.user) { if (state.user.role !== "admin") { location.hash = "#calendar"; return; } void renderReports(); }
     else renderLogin();
     window.scrollTo(0, 0);
@@ -255,14 +258,25 @@
   const slideAddress = (row, part) => `${window.CABC_API || ""}/api/slides/${row.id}/${part}?v=${row.revision}`;
   const homeSlides = rows => rows?.length ? rows.map(row => ({ src: slideAddress(row, "image"), alt: row.alt, note: row.caption, collage: row.contain,
     portrait: row.hasPortrait ? slideAddress(row, "portrait") : null })) : BUILT_IN_SLIDES;
+  // The home page and the signed-in Slideshow view show the same full-screen pictures; only the buttons differ.
   function renderHome() {
     document.title = "Chinese American Bridge Club";
+    renderPictures(header(button("About", "about", "photo-outline") + button("Help", "help", "photo-outline") + button("Login", "login", "photo-solid"), true, "home-with-help"));
+  }
+  function renderSlideshowView() {
+    document.title = "Slideshow | Chinese American Bridge Club";
+    const edit = state.user.role === "admin" ? button("Edit", "edit-slideshow", "photo-outline") : "";
+    renderPictures(header(edit + button("Exit", "exit-slideshow", "photo-solid"), true));
+    void loadViewWildcards();
+  }
+  function renderPictures(headerHtml) {
+    const page = location.hash.slice(1) || "home";
     let slides = state.slides ? homeSlides(state.slides) : null;
     slide = 0;
     app.innerHTML = `
       <main class="home-scene">
         <figure class="slideshow" tabindex="0" aria-label="Bridge club slideshow. Press Space to pause or resume."></figure>
-        ${header(button("About", "about", "photo-outline") + button("Help", "help", "photo-outline") + button("Login", "login", "photo-solid"), true, "home-with-help")}
+        ${headerHtml}
       </main>`;
     const figure = app.querySelector("figure");
     const counter = () => `${String(slide + 1).padStart(2, "0")} <span>/ ${String(slides.length).padStart(2, "0")}</span>`;
@@ -275,7 +289,7 @@
     if (slides) paint();
     else void (async () => {
       try { state.slides = (await api("/slides")).slides; } catch { state.slides = []; }
-      if (!figure.isConnected || location.hash.slice(1) && location.hash.slice(1) !== "home") return;
+      if (!figure.isConnected || (location.hash.slice(1) || "home") !== page) return;
       slides = homeSlides(state.slides); paint();
     })();
     paused = false;
@@ -696,6 +710,9 @@ San Francisco, CA 94132
     "batch-review": async () => scrollToPane(app.querySelector(".open-detail")),
     "duty-batch-add": async control => dutyBatch(control, "add"),
     "duty-batch-remove": async control => dutyBatch(control, "remove"),
+    "exit-slideshow": async () => { location.hash = "#calendar"; },
+    "edit-slideshow": async () => { location.hash = "#slideshow/edit"; },
+    "show-slideshow": async () => { location.hash = "#slideshow"; },
     "home": async (control, action) => {
       location.hash = `#${action}`; return;
     },
@@ -1104,9 +1121,9 @@ San Francisco, CA 94132
   }
   const renderCards = () => showScreen({ when: /^#cards/, failure: failureScreen("Convention cards could not be loaded. Reload the page and try again.", "profile-page members-page"),
     load: async () => cardsScreen ||= (await importModule("cards-page.mjs")).createCards({ state, app, api, esc, button, header, viewControl, loadViewWildcards, loadCards, toast }) });
-  // The Slideshow page (administrators) lives in slides-page.mjs and is loaded the first time it is opened.
+  // The Slideshow editing page (administrators) lives in slides-page.mjs and is loaded the first time it is opened.
   let slidesScreen = null;
-  const renderSlideshow = () => showScreen({ when: "#slideshow", failure: failureScreen("The slideshow page could not be loaded. Reload the page and try again.", "profile-page members-page"),
+  const renderSlideshow = () => showScreen({ when: "#slideshow/edit", failure: failureScreen("The slideshow page could not be loaded. Reload the page and try again.", "profile-page members-page"),
     load: async () => slidesScreen ||= (await importModule("slides-page.mjs")).createSlides({ state, app, api, esc, button, header, viewControl, loadViewWildcards, dialog, openDialog, toast }) });
   // The Reports page (administrators) lives in reports-page.mjs and is loaded the first time it is opened.
   let reportsScreen = null;
