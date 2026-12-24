@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+7136e94e64e2";
+  const FRONTEND_VERSION = "1.0.1+47ce9435f122";
   const EXPECTED_BACKEND_VERSION = "1.0.1+93bef211b231";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-24", "Credits now mention that Perplexity Computer helped build the website."],
     ["2026-12-22", "Turning off Guests allowed now keeps the guest pairs already registered."],
     ["2026-12-22", "Credits name the website's author and link to the source code on GitHub."],
     ["2026-12-21", "Administrators can reactivate a deactivated person as a guest, then make them a member."],
@@ -348,7 +349,7 @@
       <ul class="change-list">${WEBSITE_CHANGES.map(([date, summary]) => `<li><time datetime="${esc(date)}">${esc(date)}</time><span>${esc(summary)}</span></li>`).join("")}</ul>
       </div></details>
       <details class="version-panel credits-panel" aria-labelledby="credits-heading"><summary id="credits-heading">Credits</summary><div class="version-content">
-      <p class="credits-author">Website by Christian Goetze. The <a href="https://github.com/cg-soft/cabc-website" target="_blank" rel="noopener noreferrer">source code is on GitHub</a>, under the MIT License.</p>
+      <p class="credits-author">Website by Christian Goetze, built with help from <a href="https://www.perplexity.ai/computer" target="_blank" rel="noopener noreferrer">Perplexity Computer</a>. The <a href="https://github.com/cg-soft/cabc-website" target="_blank" rel="noopener noreferrer">source code is on GitHub</a>, under the MIT License.</p>
       <p class="changes-note">It is built with the following third-party software and material. Thank you to their authors.</p>
       <ul class="credits-list">${CREDITS.map(([name, use, license, url]) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span>${esc(use)}. License: ${esc(license)}.</span></li>`).join("")}</ul>
       </div></details>

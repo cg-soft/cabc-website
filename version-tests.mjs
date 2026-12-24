@@ -76,7 +76,7 @@ test("About includes a separate closed dated change history after Website versio
     assert.match(panels[0][2], /Website version/);
     assert.match(panels[1][2], /<summary id="changes-heading">Recent changes<\/summary>/);
     assert.match(panels[2][2], /<summary id="credits-heading">Credits<\/summary>/);
-    assert.match(panels[2][2], /Website by Christian Goetze\./);
+    assert.match(panels[2][2], /Website by Christian Goetze, built with help from <a [^>]+>Perplexity Computer<\/a>\./);
     assert.match(panels[2][2], /href="https:\/\/github\.com\/cg-soft\/cabc-website"/);
     assert.doesNotMatch(panels[2][1], /\bopen\b/);
     assert.doesNotMatch(panels[1][1], /\bopen\b/);
