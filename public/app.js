@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+83f3e8e75b10";
+  const FRONTEND_VERSION = "1.0.1+e139d8ea5e91";
   const EXPECTED_BACKEND_VERSION = "1.0.1+93bef211b231";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-24", "A simpler dance card: “Your registration” replaces “Your partnership” and its extra note."],
     ["2026-12-24", "Everyone signed in can now watch the slideshow from the View menu."],
     ["2026-12-24", "Credits now mention that Perplexity Computer helped build the website."],
     ["2026-12-22", "Turning off Guests allowed now keeps the guest pairs already registered."],
