@@ -85,6 +85,6 @@ test("any signed-in member can read the map; guests and signed-out visitors cann
 
 test("the View menu offers the Partnership map and the page module is served", () => {
   const app = readFileSync(new URL("./public/app.js", import.meta.url), "utf8");
-  assert.match(app, /option\("network", "Partnership map"\)/);
+  assert.match(app, /\["network", "Partnership map"\]/);
   assert.match(readFileSync(new URL("./server.mjs", import.meta.url), "utf8"), /"\/network-page\.mjs": "network-page\.mjs"/);
 });

@@ -182,3 +182,24 @@ test("the roster page marks guests and can exclude them", () => {
   assert.match(roster, /result\.members\.filter\(member => !member\.guest\)/);
   assert.match(source, /input\[data-roster-no-guests\]/);
 });
+
+test("each person chooses their own start view from the views they may open", async t => {
+  const { db, ids, tokens, request } = await fixture(t);
+  const save = (token, view, extra = {}) => request("/profile/start-view", { method: "PATCH", token, body: { view, ...extra } });
+  assert.equal((await request("/session", { token: tokens.jamie })).body.startView, "calendar");
+  assert.equal((await save(tokens.jamie, "own")).body.startView, "own");
+  const signedIn = await request("/login", { method: "POST", body: { email: "jamiewu@example.test", password } });
+  assert.equal(signedIn.body.startView, "own");
+  assert.equal((await request("/profile", { token: tokens.jamie })).body.startView, "own");
+  // A shared schedule is chosen by its placeholder; administrator views and unknown values are refused.
+  assert.equal((await save(tokens.jamie, `w${ids["-Guest-"]}`)).status, 200);
+  for (const bad of ["reports", "members", "types", `w${ids["Robin Lin"]}`, "w999999", "home", "", null, 3]) assert.equal((await save(tokens.jamie, bad)).status, 400, String(bad));
+  assert.equal((await save(tokens.admin, "reports")).status, 200);
+  // An administrator cannot read or set another member's choice.
+  assert.equal((await save(tokens.admin, "roster", { memberId: ids["Robin Lin"] })).status, 200);
+  assert.equal((await request("/session", { token: tokens.robin })).body.startView, "calendar");
+  assert.equal("startView" in (await request(`/profile?memberId=${ids["Jamie Wu"]}`, { token: tokens.admin })).body, false);
+  // Calendar is the default, so choosing it removes the stored row.
+  await save(tokens.jamie, "calendar");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM metadata WHERE key=?").get(`start-view:${ids["Jamie Wu"]}`).n, 0);
+});

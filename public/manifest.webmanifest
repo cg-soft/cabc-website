@@ -4,7 +4,7 @@
   "short_name": "CABC Calendar",
   "description": "Member playing dates, partnerships and teams for the Chinese American Bridge Club.",
   "lang": "en",
-  "start_url": "./#calendar",
+  "start_url": "./#login",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f7f7f1",

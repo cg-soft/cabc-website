@@ -14,7 +14,7 @@ import { partnershipGraph } from "./partnership-graph.mjs";
 import { pairFrequency, logins as loginReport, neverLoggedIn, roleChanges, actingActivity, reportDays } from "./reports.mjs";
 import { preference, setPreference, entrySnapshot, queueChanges } from "./notifications.mjs";
 import { cleanGameType, gameTitle, DEFAULT_GAME_TYPE } from "./game-types.mjs";
-import { validateContact, readContact, saveContact, auditProfile, auditRole, rosterRows } from "./profile.mjs";
+import { validateContact, readContact, saveContact, auditProfile, auditRole, rosterRows, readStartView, saveStartView } from "./profile.mjs";
 import { ROOT, openDatabase, verifySchema, passwordHash, passwordMatches, hashToken, transaction, addMember, clubToday, HttpError, wildcardType, WILDCARD_TYPES } from "./db.mjs";
 
 // The convention card editor (built from card-build/ into public/card/): its page and hashed assets only.
@@ -112,7 +112,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
     return user;
   }
   // Guests may use only these requests: see and cancel their own dates, keep their profile, and sign out.
-  const GUEST_REQUESTS = new Set(["GET /api/session", "GET /api/guest/dates", "GET /api/profile", "PATCH /api/profile", "GET /api/email/preferences", "PATCH /api/email/preferences", "POST /api/password", "POST /api/logout"]);
+  const GUEST_REQUESTS = new Set(["GET /api/session", "GET /api/guest/dates", "GET /api/profile", "PATCH /api/profile", "PATCH /api/profile/start-view", "GET /api/email/preferences", "PATCH /api/email/preferences", "POST /api/password", "POST /api/logout"]);
   const guestMayUse = (method, route) => GUEST_REQUESTS.has(`${method} ${route}`) || (method === "DELETE" && /^\/api\/games\/\d+\/entry$/.test(route));
   function admin(user) { if (user.role !== "admin") throw new HttpError(403, "Administrator access required."); }
   const handleDocuments = createDocumentHandler({ db, authenticate: auth });
@@ -303,16 +303,20 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       });
       if (!preview) res.setHeader("Set-Cookie", cookieHeader(remembered ? result.token : ""));
       // Remembered credentials stay HttpOnly, never in JS or persistent storage.
+      const startView = readStartView(db, member.id);
       return reply(200, remembered
-        ? { member: result.member, remembered: true, csrfToken: csrfToken(result.token) }
-        : { ...result, remembered: false });
+        ? { member: result.member, startView, remembered: true, csrfToken: csrfToken(result.token) }
+        : { ...result, startView, remembered: false });
     } },
     { methods: ["POST"], path: "/api/preview", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
       if (!preview) throw new HttpError(404, "Not found.");
       limit(req);
       const email = body.role === "admin" ? "admin@preview.invalid" : body.role === "guest" ? "guest@preview.invalid" : "member@preview.invalid";
       if (body.role === "guest") transaction(db, () => previewGuest(db, today()));
-      return reply(200, transaction(db, () => session(db.prepare("SELECT * FROM members WHERE email=?").get(email))));
+      return reply(200, transaction(db, () => {
+        const member = db.prepare("SELECT * FROM members WHERE email=?").get(email);
+        return { ...session(member), startView: readStartView(db, member.id) };
+      }));
     } },
     { methods: ["POST"], path: "/api/email/opt-out", public: true, run: async ({ req, res, url, route, body, user, reply, match }) => {
       limit(req);
@@ -325,7 +329,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
       return reply(200, { ok: true });
     } },
     { methods: ["GET"], path: "/api/session", run: async ({ req, res, url, route, body, user, reply, match }) => {
-      return reply(200, { member: user, remembered: cookieAuth(req),
+      return reply(200, { member: user, startView: readStartView(db, user.id), remembered: cookieAuth(req),
         ...(cookieAuth(req) ? { csrfToken: csrfToken(requestToken(req)) } : {}) });
     } },
     { methods: ["GET", "PATCH"], path: "/api/email/preferences", run: async ({ req, res, url, route, body, user, reply, match }) => {
@@ -352,10 +356,13 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           if (target.delegated && changed.length) auditProfile(db, actor, target, "contact-details", changed.join(", "));
         }
         return { member: { id: target.id, name: target.name, email: target.email }, delegated: target.delegated,
-          contact: readContact(db, target.id), emailEnabled: !!preference(db, target.id).enabled };
+          contact: readContact(db, target.id), emailEnabled: !!preference(db, target.id).enabled,
+          ...(target.delegated ? {} : { startView: readStartView(db, target.id) }) };
       });
       return reply(200, result);
     } },
+    // Each person chooses only their own start view, so there is no memberId here.
+    { methods: ["PATCH"], path: "/api/profile/start-view", run: async ({ req, body, reply }) => reply(200, { startView: transaction(db, () => saveStartView(db, auth(req), body.view)) }) },
     // Guest accounts: members invite them by email; the emailed link opens the registration page.
     { methods: ["GET"], path: "/api/guests", run: async ({ user, reply }) => reply(200, { guests: listGuests(db, user, today()) }) },
     { methods: ["POST"], path: "/api/guests", run: async ({ req, body, user, reply }) => {

@@ -15,6 +15,7 @@ Installing, upgrading and operating it: [OPERATIONS.md](OPERATIONS.md). Behaviou
 | Export | Download own upcoming games as `.ics` | | |
 | Convention cards | Create, duplicate and edit own cards; read any pair's card from a dance card | Edit or delete any card, change its partner | |
 | Partnership map | View the anonymous map | | |
+| Start view | Choose in Profile which view opens after login, from the club logo and on leaving the slideshow (guests too) | | |
 | Slideshow | Watch the homepage pictures full screen | Add, edit, order, hide and delete pictures | |
 | Documents | Open and download PDFs shared with all members | Upload, replace, delete, choose visibility | |
 | Members | | Add a member, deactivate a member, edit a member's Profile (contact details, email notifications, password), include inactive members on the roster | Bulk-import from CSV, merge duplicate accounts |

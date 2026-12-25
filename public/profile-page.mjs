@@ -1,7 +1,7 @@
 // The Profile page: contact details, email preferences and password, for the member or the administrator acting for one.
 // Loaded by app.js the first time someone opens Profile. The page gives it what it needs through `host`.
 export function createProfile(host) {
-  const { state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast } = host;
+  const { state, app, api, esc, button, header, viewControl, viewList, optionList, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast } = host;
   async function render() {
     document.title = "Profile | Chinese American Bridge Club";
     const admin = state.user.role === "admin", identity = sessionIdentity(), generation = state.generation;
@@ -31,6 +31,9 @@ export function createProfile(host) {
       const data = await api(`/profile${id ? `?memberId=${id}` : ""}`);
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
       const feed = data.delegated || state.user.role === "guest" ? null : await api("/calendar/feed");
+      if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
+      // The start page list includes the shared schedules, so wait for their names.
+      if (!data.delegated) await loadViewWildcards();
       if (sessionIdentity() !== identity || state.generation !== generation || !container.isConnected) return;
       container.innerHTML = sections(data, feed);
       wireFeed(container, feed);
@@ -111,10 +114,15 @@ export function createProfile(host) {
           <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
           <p class="small-note">Use 12 to 128 characters. After changing your password, you’ll be signed out on all devices, including this one.</p>
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Update password</button></form>`;
+    const start = other ? "" : `<section class="profile-section"><h2>Start page</h2><form id="profile-start-form">
+          <label>Start on<select name="view">${optionList(viewList(), data.startView)}</select></label>
+          <p class="small-note">Opens after you log in, and when you select the club logo or leave the slideshow.</p>
+          <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save start page</button></form></section>`;
     return `${other ? `<section class="acting-context" role="status" aria-label="Administrator editing"><div><strong>Editing ${name}’s profile</strong><span>Signed in as ${esc(state.user.name)}. Changes to contact details, email preferences and password are logged.</span></div></section>` : ""}
       <p class="profile-identity"><strong>${name}</strong><span>${esc(data.member.email)}</span></p>
       <section class="profile-section"><h2>Contact details</h2><p class="small-note">Optional. These details appear on the club roster, which every member can view and print.</p>${contact}</section>
       <section class="profile-section"><h2>Email notifications</h2>${email}</section>
+      ${start}
       ${feedSection(feed)}
       <section class="profile-section"><h2>Password</h2>${password}</section>`;
   }
@@ -131,6 +139,11 @@ export function createProfile(host) {
       const delegated = form.dataset.delegated === "true";
       const result = await api("/email/preferences", "PATCH", { enabled: fields.enabled === "true", ...(delegated ? { memberId: Number(form.dataset.member) } : {}) });
       toast(`${delegated ? `${form.dataset.name}: email` : "Email"} notifications are ${result.enabled ? "on" : "off"}.`);
+      return;
+    }
+    if (form.id === "profile-start-form") {
+      state.startView = (await api("/profile/start-view", "PATCH", { view: fields.view })).startView;
+      toast("Start page saved.");
       return;
     }
     if (form.id === "profile-password-form") {

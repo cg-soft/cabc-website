@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+e139d8ea5e91";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+93bef211b231";
+  const FRONTEND_VERSION = "1.0.1+365cfbe8fd90";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+b4cd9670691d";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-25", "Choose in Profile which view you start on; the club logo and slideshow Exit go there too."],
     ["2026-12-24", "A simpler dance card: “Your registration” replaces “Your partnership” and its extra note."],
     ["2026-12-24", "Everyone signed in can now watch the slideshow from the View menu."],
     ["2026-12-24", "Credits now mention that Perplexity Computer helped build the website."],
@@ -85,14 +86,14 @@
   function clearIdentity() {
     clearDocumentUrls(); state.documents = null;
     authRevision++;
-    state.token = null; state.csrfToken = null; state.user = null;
+    state.token = null; state.csrfToken = null; state.user = null; state.startView = null;
     state.calendar = null; state.cards = null; state.viewWildcards = null; state.actingMemberId = null; state.view = null; state.partnerPrefill = null; state.openPartnerId = null; state.dateSearch = ""; state.pane = emptyPane(); state.rosterSelected = null; state.rosterCalendar = null;
   }
   function acceptIdentity(result) {
     clearDocumentUrls(); state.documents = null;
     authRevision++;
     state.token = result.token || null; state.csrfToken = result.csrfToken || null;
-    state.user = result.member; state.calendar = null; state.selected = null;
+    state.user = result.member; state.startView = result.startView || "calendar"; state.calendar = null; state.selected = null;
     state.month = null; state.view = null; state.actingMemberId = null;
   }
   dialog.addEventListener("close", () => { if (!dialog.open) { dialog.replaceChildren(); } });
@@ -119,12 +120,26 @@
     if (screen !== "calendar") return screen;
     return typeof state.view === "string" ? state.view : state.view ? `w${state.view}` : "calendar";
   };
-  const viewOptions = () => {
-    const current = currentView(), option = (value, label) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`;
-    if (state.user?.role === "guest") return [option("calendar", "My dates"), option("cards", "Convention cards"), option("slideshow", "Slideshow"), option("profile", "Profile"), option("about", "About")].join("");
-    return [option("calendar", "Calendar"), option("own", "My Own Dates"), option("open", "Open Dates"), ...(state.user?.role === "admin" ? [option("types", "Game Types")] : []), ...wildcardList().map(w => option(`w${w.id}`, w.name)),
-      option("cards", "Convention cards"), option("guests", "Invite a guest"), option("documents", "Documents"), option("profile", "Profile"), option("roster", "Roster"), option("network", "Partnership map"), option("slideshow", "Slideshow"), ...(state.user?.role === "admin" ? [option("members", "Accounts"), option("reports", "Reports")] : []), option("about", "About")].join("");
+  const viewList = () => {
+    if (state.user?.role === "guest") return [["calendar", "My dates"], ["cards", "Convention cards"], ["slideshow", "Slideshow"], ["profile", "Profile"], ["about", "About"]];
+    const admin = state.user?.role === "admin";
+    return [["calendar", "Calendar"], ["own", "My Own Dates"], ["open", "Open Dates"], ...(admin ? [["types", "Game Types"]] : []), ...wildcardList().map(w => [`w${w.id}`, w.name]),
+      ["cards", "Convention cards"], ["guests", "Invite a guest"], ["documents", "Documents"], ["profile", "Profile"], ["roster", "Roster"], ["network", "Partnership map"], ["slideshow", "Slideshow"],
+      ...(admin ? [["members", "Accounts"], ["reports", "Reports"]] : []), ["about", "About"]];
   };
+  const optionList = (list, current) => list.map(([value, label]) => `<option value="${value}"${value === current ? " selected" : ""}>${esc(label)}</option>`).join("");
+  const viewOptions = () => optionList(viewList(), currentView());
+  // Where this person starts: their Profile choice, or Calendar if that view is no longer theirs to open.
+  const startView = () => {
+    const view = state.startView || "calendar";
+    return viewList().some(([value]) => value === view) || (state.user?.role !== "guest" && /^w\d+$/.test(view)) ? view : "calendar";
+  };
+  function openView(view) {
+    const schedule = view === "own" || view === "open" || view === "types" || /^w\d+$/.test(view);
+    const hash = schedule || view === "calendar" ? "#calendar" : `#${view}`;
+    if (hash === "#calendar") { state.view = view === "calendar" ? null : /^w/.test(view) ? Number(view.slice(1)) : view; state.pane = emptyPane(); }
+    if (location.hash === hash) route(); else location.hash = hash;
+  }
   const viewControl = () => `<label class="acting-identity view-picker"><span>View</span><select data-view aria-label="View">${viewOptions()}</select></label>`;
   function drawViewBar() {
     const select = document.querySelector("select[data-view]");
@@ -230,7 +245,7 @@
       document.title = "Email preferences | Chinese American Bridge Club";
       app.innerHTML = header(button("Home", "home", "quiet")) + '<main class="simple-page"><h1>Email notifications stopped</h1><p>You will no longer receive registration and cancellation emails. Your game registrations have not changed.</p><p>Sign in and open Email notifications to turn them back on.</p>' + button("Sign in", "login", "primary") + '</main>';
     }
-    else if (screen === "login" && state.user) { location.hash = "#calendar"; return; }
+    else if (screen === "login" && state.user) { openView(startView()); return; }
     else if (screen === "home") renderHome();
     else if (screen === "about") renderAbout();
     else if (screen === "help") renderHelp();
@@ -592,7 +607,9 @@ San Francisco, CA 94132
   }
   async function enter(result) {
     acceptIdentity(result);
-    if (location.hash === "#calendar") route(); else location.hash = "#calendar";
+    // A link to a particular page still opens that page after signing in.
+    if (/^#(cards(\/\d+)?|documents|roster|network|guests|slideshow|profile|members|reports)$/.test(location.hash)) route();
+    else openView(startView());
   }
   document.addEventListener("input", event => {
     if (event.target.matches("input[data-roster-search]")) rosterScreen?.draw();
@@ -629,13 +646,13 @@ San Francisco, CA 94132
       if (location.hash === "#calendar") drawCalendar(); else location.hash = "#calendar";
     } else if (location.hash !== `#${view}`) location.hash = `#${view}`;
   });
-  // The club logo is the "home" convention: signed in, it drops every temporary choice and returns to the plain Calendar.
+  // The club logo is the "home" convention: signed in, it drops every temporary choice and returns to the start view.
   function resetToDefault() {
     if (state.schedulingPending) return;
     if (!state.user) { if (location.hash === "#home" || !location.hash) route(); else location.hash = "#home"; return; }
     state.view = null; state.selected = null; state.month = null; state.actingMemberId = null;
     state.partnerPrefill = null; state.openPartnerId = null; state.pane = emptyPane(); state.gameTypeFilter = "all"; state.calendar = null; state.roster = null; state.rosterSelected = null; state.rosterCalendar = null;
-    if (location.hash === "#calendar") route(); else location.hash = "#calendar";
+    openView(startView());
   }
   const clubLogo = document.querySelector(".floating-club-logo");
   if (typeof clubLogo?.addEventListener === "function") {
@@ -711,7 +728,8 @@ San Francisco, CA 94132
     "batch-review": async () => scrollToPane(app.querySelector(".open-detail")),
     "duty-batch-add": async control => dutyBatch(control, "add"),
     "duty-batch-remove": async control => dutyBatch(control, "remove"),
-    "exit-slideshow": async () => { location.hash = "#calendar"; },
+    // Leaving the slideshow must not reopen it when it is the start view.
+    "exit-slideshow": async () => { state.view = null; openView(startView() === "slideshow" ? "calendar" : startView()); },
     "edit-slideshow": async () => { location.hash = "#slideshow/edit"; },
     "show-slideshow": async () => { location.hash = "#slideshow"; },
     "home": async (control, action) => {
@@ -1064,7 +1082,7 @@ San Francisco, CA 94132
       const result = await api("/session", "GET", undefined, "json", true);
       if (revision !== authRevision || state.user || !result.remembered) return;
       acceptIdentity(result);
-      if (!location.hash || location.hash === "#login") location.hash = "#calendar";
+      if (!location.hash || location.hash === "#login") openView(startView());
       else route();
     } catch {
       // Missing/expired cookies and offline startup leave normal sign-in available.
@@ -1133,7 +1151,7 @@ San Francisco, CA 94132
   // The Profile page lives in profile-page.mjs and is loaded the first time it is opened.
   let profileScreen = null;
   const renderProfile = () => showScreen({ when: "#profile", failure: failureScreen("Profile could not be loaded. Reload the page and try again.", "profile-page", "profile-header"),
-    load: async () => profileScreen ||= (await importModule("profile-page.mjs")).createProfile({ state, app, api, esc, button, header, viewControl, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged }) });
+    load: async () => profileScreen ||= (await importModule("profile-page.mjs")).createProfile({ state, app, api, esc, button, header, viewControl, viewList, optionList, sessionIdentity, actingForMember, drawActingControls, loadViewWildcards, toast, passwordChanged }) });
   // After members change their own password every device is signed out; return to the sign-in page.
   function passwordChanged() {
     clearIdentity();

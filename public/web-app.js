@@ -3,8 +3,9 @@
   const standalone = window.navigator.standalone === true ||
     window.matchMedia("(display-mode: standalone)").matches;
   document.documentElement.classList.toggle("standalone-app", standalone);
-  if (standalone && ["", "#", "#home"].includes(window.location.hash)) {
-    window.history.replaceState(null, "", "#calendar");
+  if (standalone && ["", "#", "#home", "#calendar"].includes(window.location.hash)) {
+    // "#login" asks for sign-in, or opens the start view when this device is remembered.
+    window.history.replaceState(null, "", "#login");
   }
   const updateConnection = () => {
     const offline = window.navigator.onLine === false;

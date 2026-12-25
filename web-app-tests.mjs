@@ -40,7 +40,7 @@ test("manifest keeps the calendar launch and assets inside relative app scope", 
     const start = new URL(manifest.start_url, base);
     assert.equal(start.origin, scope.origin);
     assert.equal(start.pathname, scope.pathname);
-    assert.equal(start.hash, "#calendar");
+    assert.equal(start.hash, "#login");
     assert.equal(new URL(manifest.id, base).pathname, scope.pathname);
     for (const icon of manifest.icons) assert.ok(new URL(icon.src, base).pathname.startsWith(scope.pathname));
   }
@@ -74,16 +74,16 @@ for (const [label, options] of [
   ["Safari navigator.standalone", { apple: true }],
   ["manifest display-mode", { display: true }]
 ]) {
-  test(`${label} opens the calendar instead of the public homepage`, () => {
+  test(`${label} opens sign-in or the start view instead of the public homepage`, () => {
     for (const hash of ["", "#", "#home"]) {
       const model = helperModel({ ...options, hash });
-      assert.equal(model.window.location.hash, "#calendar");
+      assert.equal(model.window.location.hash, "#login");
       assert.equal(model.classes.has("standalone-app"), true);
     }
   });
 }
-test("standalone launch preserves explicit login, about and calendar routes", () => {
-  for (const hash of ["#login", "#about", "#calendar"]) assert.equal(helperModel({ apple: true, hash }).window.location.hash, hash);
+test("standalone launch preserves explicit login and about routes", () => {
+  for (const hash of ["#login", "#about"]) assert.equal(helperModel({ apple: true, hash }).window.location.hash, hash);
 });
 test("ordinary Safari/desktop launches keep the public home and install help", () => {
   const model = helperModel();

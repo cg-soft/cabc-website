@@ -50,6 +50,24 @@ export function saveContact(db, id, contact) {
       .run(contact.address, contact.homePhone, contact.workPhone, contact.cellPhone, id);
   return changed;
 }
+// The view a person starts on after signing in. Kept in the metadata table, so no schema change is needed;
+// no row means Calendar (My dates for a guest).
+const GUEST_VIEWS = ["calendar", "cards", "slideshow", "profile", "about"];
+const MEMBER_VIEWS = [...GUEST_VIEWS, "own", "open", "guests", "documents", "roster", "network"];
+const ADMIN_VIEWS = [...MEMBER_VIEWS, "types", "members", "reports"];
+export function readStartView(db, id) {
+  return db.prepare("SELECT value FROM metadata WHERE key=?").get(`start-view:${id}`)?.value || "calendar";
+}
+export function saveStartView(db, user, view) {
+  const allowed = user.role === "guest" ? GUEST_VIEWS : user.role === "admin" ? ADMIN_VIEWS : MEMBER_VIEWS;
+  // "w<id>" is a shared schedule such as Standby, identified by its placeholder member.
+  const schedule = user.role !== "guest" && typeof view === "string" && /^w[1-9]\d{0,9}$/.test(view) &&
+    wildcardType(db.prepare("SELECT name FROM members WHERE id=? AND active=1").get(Number(view.slice(1)))?.name || "");
+  if (!allowed.includes(view) && !schedule) throw new HttpError(400, "Choose a view from the list.");
+  if (view === "calendar") db.prepare("DELETE FROM metadata WHERE key=?").run(`start-view:${user.id}`);
+  else db.prepare("INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(`start-view:${user.id}`, view);
+  return view;
+}
 export function auditProfile(db, actor, target, action, detail = "") {
   db.prepare("INSERT INTO profile_audit(created_at,actor_id,actor_name,target_id,target_name,action,detail) VALUES(?,?,?,?,?,?,?)")
     .run(new Date().toISOString(), actor.id, actor.name, target.id, target.name, action, detail);
