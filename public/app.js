@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+e9579b24221d";
+  const FRONTEND_VERSION = "1.0.1+b4f3e5055cba";
   const EXPECTED_BACKEND_VERSION = "1.0.1+b4cd9670691d";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -276,7 +276,7 @@
     portrait: row.hasPortrait ? slideAddress(row, "portrait") : null })) : BUILT_IN_SLIDES;
   // The home page and the signed-in Slideshow view show the same full-screen pictures; only the buttons differ.
   function renderHome() {
-    document.title = "Chinese American Bridge Club";
+    document.title = "Chinese American Bridge Club · San Francisco";
     renderPictures(header(button("About", "about", "photo-outline") + button("Help", "help", "photo-outline") + button("Login", "login", "photo-solid"), true, "home-with-help"));
   }
   function renderSlideshowView() {
