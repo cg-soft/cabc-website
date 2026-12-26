@@ -57,15 +57,18 @@ test("convention cards", async t => {
       assert.equal((await call("PUT", `/convention-cards/${card.id}`, ann, { version: 3, cardData: [1] })).status, 400);
       assert.equal((await call("PUT", `/convention-cards/${card.id}`, ann, { version: 3, cardData: { big: "x".repeat(270000) } })).status, 413);
     });
-    await t.test("the partner is fixed; duplicate for another, and only the owner or an administrator deletes", async () => {
+    await t.test("the partner is fixed; duplicate for another, and either player or an administrator deletes", async () => {
       for (const token of [ann, admin])
         assert.equal((await call("PUT", `/convention-cards/${card.id}/editors`, token, { editorIds: [ids.Cy] })).status, 404);
       const copy = await call("POST", "/convention-cards", bob, { copyFrom: card.id, editorIds: [ids.Cy] });
       assert.equal(copy.status, 201);
       assert.deepEqual([copy.body.card.name, copy.body.card.cardData], ["QA Bob and QA Cy", { a: 2, metadata: { partner_names: "QA Bob and QA Cy" } }], "a duplicate copies the contents and carries the new names");
       assert.equal((await call("POST", "/convention-cards", bob, { copyFrom: 9999, editorIds: [ids.Cy] })).status, 404);
-      assert.equal((await call("DELETE", `/convention-cards/${card.id}`, bob, {})).status, 403);
-      assert.equal((await call("DELETE", `/convention-cards/${card.id}`, admin, {})).status, 200);
+      assert.equal((await call("DELETE", `/convention-cards/${card.id}`, cy, {})).status, 403);
+      const notices = () => db.prepare("SELECT member_id,payload_json FROM notification_outbox ORDER BY rowid").all()
+        .map(r => ({ id: r.member_id, ...JSON.parse(r.payload_json) })).filter(r => r.kind === "card-deleted");
+      assert.equal((await call("DELETE", `/convention-cards/${card.id}`, bob, {})).status, 200);
+      assert.deepEqual(notices().map(n => [n.id, n.card.name, n.actorName]), [[ids.Ann, "QA Ann and QA Bob", "QA Bob"]], "only the other player is told");
       assert.equal((await call("GET", `/convention-cards/${card.id}`, ann)).status, 404);
       const actions = db.prepare("SELECT value FROM metadata WHERE key LIKE 'card-audit:%'").all().map(r => JSON.parse(r.value).action).sort();
       assert.deepEqual(actions, ["created", "created", "deleted"]);
@@ -109,5 +112,13 @@ test("the partner is emailed about a new or duplicated convention card", async t
   assert.equal(sent[0].replyTo, "ann@example.test");
   assert.equal(sent[0].subject, "QA Ann added you to a convention card");
   assert.match(sent[0].text, new RegExp(`https://cabc\\.test/#cards/${card.id}\n`));
+  assert.match(sent[0].text, /#email-opt-out\//);
+  // A deletion notice is still delivered although the card is gone.
+  const second = await create(ann, { editorIds: [ids.Cy] });
+  assert.equal((await fetch(`${base}/api/convention-cards/${second.id}`, { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: `Bearer ${ann}` }, body: "{}" })).status, 200);
+  sent.length = 0;
+  await processQueue(db, { transport: { async sendMail(m) { sent.push(m); } }, site: "https://cabc.test" });
+  assert.deepEqual(sent.map(m => [m.to, m.subject, m.replyTo]), [["cy@example.test", "QA Ann deleted a convention card", "ann@example.test"]]);
+  assert.match(sent[0].text, /deleted the convention card QA Ann and QA Cy\./);
   assert.match(sent[0].text, /#email-opt-out\//);
 });

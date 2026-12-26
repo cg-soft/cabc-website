@@ -1,9 +1,10 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+3d598a5d4f7f";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+ee8e1252bd3c";
+  const FRONTEND_VERSION = "1.0.1+bd3210d20de6";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+0e757c0b75dc";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-26", "Either partner can now delete their convention card, and the other gets an email."],
     ["2026-12-26", "Convention cards are simpler: Edit is now a button beside Print, Export and Import."],
     ["2026-12-26", "Convention cards now need a partner, fixed per card, who gets an email about the new card."],
     ["2026-12-25", "Choose in Profile which view you start on; the club logo and slideshow Exit go there too."],

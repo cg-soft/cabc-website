@@ -32,10 +32,9 @@ export function createCards(host) {
     return roster;
   }
   const options = (list, none) => `<option value="">${none}</option>` + list.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
-  const who = card => `Owner ${esc(card.ownerName)}${card.editors.length ? ` · also plays it: ${card.editors.map(e => esc(e.name)).join(", ")}` : ""}`;
   const updated = card => `Updated ${esc(day.format(new Date(card.updatedAt)))}${card.updatedByName ? ` by ${esc(card.updatedByName)}` : ""}`;
 
-  // The card is named for the owner and the partner who plays it; the form shows the name it will get.
+  // The card is named for its two players; the form shows the name it will get.
   function previewName(box) {
     const select = box.querySelector("[data-cc-partner]"), note = box.querySelector("[data-cc-preview]");
     if (!select || !note) return;
@@ -56,7 +55,7 @@ export function createCards(host) {
     const mine = cards.filter(card => card.role !== "viewer");   // the list holds your own cards; anyone's card opens from its pair on a dance card
     const items = mine.map(card => `<li class="cc-card" data-cc-card="${card.id}">
       <div class="cc-info"><h2><a href="#cards/${card.id}">${esc(card.name)}</a></h2>
-        <p class="small-note">${who(card)}</p><p class="small-note">${updated(card)}</p></div>
+        <p class="small-note">${updated(card)}</p></div>
       <p class="cc-buttons"><a class="button quiet small" href="#cards/${card.id}">${card.canEdit ? "Open" : "View"}</a>${card.canManage ? `<button type="button" class="quiet small danger" data-cc="delete" data-card="${card.id}">Delete</button>` : ""}</p>
       ${guest ? "" : `<details class="cc-new cc-dup" data-cc-dup data-copy="${card.id}"><summary>Duplicate card</summary><div class="cc-new-body">
         <label>Partner who plays the copy<select data-cc-partner>${options(list, "Choose a partner")}</select></label>
@@ -65,7 +64,6 @@ export function createCards(host) {
         <p class="form-error" role="alert" data-cc-error></p>
         <p class="cc-form-buttons"><button type="button" class="primary" data-cc="create">Create copy</button> <button type="button" class="quiet" data-cc="cancel">Cancel</button></p></div></details>`}</li>`).join("");
     shell(`<div class="profile-heading"><p class="eyebrow">Members</p><h1>Convention cards</h1></div>
-      <p class="small-note">Your cards: the ones you own or play with a partner.</p>
       ${guest ? "" : `<details class="cc-new" data-cc-new><summary>New card</summary><div class="cc-new-body">
         <label>Partner who plays this card<select data-cc-partner>${options(list, "Choose a partner")}</select></label>
         <p class="small-note" data-cc-preview></p>
@@ -97,8 +95,7 @@ export function createCards(host) {
     catch (error) { if (onPage()) shell(`<p class="form-error" role="alert">${esc(error.message || "The convention card could not be loaded.")}</p><p><a class="button quiet" href="#cards">All convention cards</a></p>`); return; }
     if (current() !== `cards/${id}`) return;
     shell(`<p><a href="#cards" class="cc-back">← My convention cards</a></p>
-      <div class="cc-head"><h1>${esc(card.name)}</h1>
-        <p class="small-note">Owner ${esc(card.ownerName)}</p></div>
+      <div class="cc-head"><h1>${esc(card.name)}</h1></div>
       <iframe class="card-frame" title="Convention card editor"></iframe>`, card.name);
     void openEditor(card.id);
   }
@@ -118,7 +115,8 @@ export function createCards(host) {
         previewName(box);
       } else if (name === "delete") {
         const card = cards.find(c => c.id === Number(control.dataset.card));
-        if (!card || !confirm(`Delete “${card.name}”? It is removed for everyone who uses it.`)) return;
+        const playing = card?.role !== "admin";
+        if (!card || !confirm(`Delete “${card.name}”? It is removed for both players, and ${playing ? "your partner is" : "they are"} emailed.`)) return;
         await api(`/convention-cards/${card.id}`, "DELETE", {}); await loadCards(); toast("Convention card deleted."); await renderList();
       }
     } catch (e) { const box = (control.closest("details") || app).querySelector("[data-cc-error]"); if (box) box.textContent = e.message; else toast(e.message); }

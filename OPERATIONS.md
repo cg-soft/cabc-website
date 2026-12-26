@@ -142,7 +142,7 @@ MAIL_BATCH_SIZE=5
 
 4. If a message fails: `mail-worker.mjs review` lists problems; `mail-worker.mjs retry ID --confirm-may-duplicate` re-sends one (it may duplicate if the first attempt actually went out). To stop mail, set `EMAIL_ENABLED=0`.
 
-Rules: the person acting is never notified of their own action; a real partner is told when registered or left without a partner; a member is told when someone else cancels for them; game deletion notifies registrants once; the partner is told when a convention card is created or duplicated with them; opt-outs always apply; placeholders never receive mail; reminders, announcements and game edits are not sent.
+Rules: the person acting is never notified of their own action; a real partner is told when registered or left without a partner; a member is told when someone else cancels for them; game deletion notifies registrants once; the partner is told when a convention card with them is created, duplicated or deleted; opt-outs always apply; placeholders never receive mail; reminders, announcements and game edits are not sent.
 
 ## Versioning
 

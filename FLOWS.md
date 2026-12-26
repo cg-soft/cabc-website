@@ -214,18 +214,19 @@ list. Lists are grouped by year.
 
 ## Convention cards
 
-- The list shows cards you own or partner. **New card** (standard 2/1) and
+- The list shows the cards you play; administrators see all cards. **New card** (standard 2/1) and
   **Duplicate** (copies the contents) both require a partner, who can be any
   active person, including guests. The partner is then fixed.
-- The owner, the partner and administrators can edit. Only the owner or an
-  administrator can delete, after confirmation.
+- Either partner, or an administrator, can edit a card or, after confirmation,
+  delete it.
 - Any member can view a card through its **Card** link. Guests see only cards
   they partner and cannot create or duplicate.
 - The editor opens read-only with **Edit**. While editing it offers Done or
   Revert, and Save, along with Print, Export and Import. The size limit is 256KB.
 - Saving over someone else's newer save offers a merge.
-- The partner is emailed when a card is created or duplicated, not on save or
-  delete.
+- The partner is emailed when a card is created or duplicated, not on save.
+  Deleting emails the other partner, or both when an administrator who is not one
+  of them deletes.
 
 ## Guests
 
@@ -292,7 +293,7 @@ for activity.
 ## Email
 
 - Sent for registrations, cancellations, cancelled games, partner cancellations,
-  shared convention cards and guest invitations. The person who acted gets none,
+  shared and deleted convention cards, and guest invitations. The person who acted gets none,
   and replies go to them.
 - The opt-out link opens a confirmation page; visiting it alone changes nothing.
 - Queued mail is skipped if the recipient has opted out, is inactive or changed

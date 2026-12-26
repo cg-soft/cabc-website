@@ -79,7 +79,7 @@ test("guest accounts", async t => {
       db.prepare("UPDATE guest_accounts SET activated_at=? WHERE member_id=?").run(new Date().toISOString(), guestId);
       assert.equal((await call("GET", "/calendar", annT)).body.members.find(m => m.id === guestId).guest, true);
     });
-    await t.test("convention cards: a guest partners on a card but cannot create one", async () => {
+    await t.test("convention cards: a guest partners on and can delete a card but cannot create one", async () => {
       assert.equal((await call("POST", "/convention-cards", guestT, { editorIds: [ann] })).status, 403);
       const made = await call("POST", "/convention-cards", annT, { editorIds: [guestId] });
       assert.equal(made.status, 201);
@@ -88,7 +88,9 @@ test("guest accounts", async t => {
       assert.equal((await call("PUT", `/convention-cards/${made.body.card.id}`, guestT, { version: 1, cardData: { a: 1 } })).status, 200);
       const other = await call("POST", "/convention-cards", bobT, { editorIds: [ann] });
       assert.equal((await call("GET", `/convention-cards/${other.body.card.id}`, guestT)).status, 404);
-      assert.equal((await call("DELETE", `/convention-cards/${made.body.card.id}`, guestT, {})).status >= 403, true);
+      assert.equal((await call("DELETE", `/convention-cards/${other.body.card.id}`, guestT, {})).status, 403);
+      assert.equal((await call("DELETE", `/convention-cards/${made.body.card.id}`, guestT, {})).status, 200);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM notification_outbox WHERE member_id=? AND payload_json LIKE '%card-deleted%'").get(ann).n, 1);
       const partners = await call("GET", "/convention-cards/partners", annT);
       assert.ok(partners.body.members.some(m => m.name === "QA Bob") && partners.body.members.some(m => m.name === "Gus Guest"));
       assert.equal(partners.body.members.some(m => m.name === "-Guest-"), false);
@@ -96,7 +98,7 @@ test("guest accounts", async t => {
     await t.test("a guest cancelling leaves the inviter without a partner and notified", async () => {
       assert.equal((await call("DELETE", "/games/2/entry", guestT, {})).status, 200);
       assert.equal(db.prepare("SELECT partner_id FROM entries WHERE game_id=2 AND member_id=?").get(ann).partner_id, null);
-      assert.ok(db.prepare("SELECT count(*) AS n FROM notification_outbox WHERE member_id=? AND payload_json NOT LIKE '%guest-invite%'").get(ann).n >= 1, "the inviter is told");
+      assert.ok(db.prepare("SELECT count(*) AS n FROM notification_outbox WHERE member_id=? AND payload_json NOT LIKE '%guest-invite%' AND payload_json NOT LIKE '%card-%'").get(ann).n >= 1, "the inviter is told");
       assert.deepEqual((await call("GET", "/guest/dates", guestT)).body.dates, []);
     });
     await t.test("only an administrator makes a guest a member", async () => {

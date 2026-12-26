@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { HttpError, transaction, wildcardType } from "./db.mjs";
-import { queueCardShared } from "./notifications.mjs";
+import { queueCardShared, queueCardDeleted } from "./notifications.mjs";
 
-// Convention cards. Every signed-in member can read every card; the owner and the partner (stored as its editor) can change one;
-// only the owner or an administrator deletes it. The partner is chosen when the card is made and never changes. A save names the version it started from,
+// Convention cards. Every signed-in member can read every card; its two players (the creator, stored as owner, and the partner, stored as
+// editor) and administrators can change or delete it. Whoever did not delete it is emailed. The partner is chosen when the card is made and never changes. A save names the version it started from,
 // and a stale save is answered with 409 and the card as it is now, so the editor can merge.
 export const MAX_CARD_BYTES = 262_144;
 const MAX_BODY = 300_000;
@@ -53,7 +53,7 @@ export function createCardHandler({ db, authenticate }) {
     const role = roleOf(card, user);
     const out = { id: card.id, name: card.name, description: card.description, ownerId: card.owner_id, ownerName: card.owner_name, editors: editorsOf(card.id),
       version: card.version, createdAt: card.created_at, updatedAt: card.updated_at, updatedByName: card.updated_by_name ?? null,
-      role, canEdit: role !== "viewer", canManage: role === "owner" || role === "admin" };
+      role, canEdit: role !== "viewer", canManage: role !== "viewer" };
     if (withData) out.cardData = card.card_data ? JSON.parse(card.card_data) : null;
     return out;
   };
@@ -143,7 +143,7 @@ export function createCardHandler({ db, authenticate }) {
         const actor = authenticate(req);
         const card = row(id);
         if (!card) throw new HttpError(404, "Convention card not found.");
-        if (roleOf(card, actor) === "viewer") throw new HttpError(403, "Only the owner and the editors can change this card.");
+        if (roleOf(card, actor) === "viewer") throw new HttpError(403, "Only the card's two players can change this card.");
         if (card.version !== body.version) return { conflict: card };
         db.prepare("UPDATE convention_cards SET name=?,description=?,card_data=?,version=version+1,updated_at=?,updated_by=? WHERE id=?")
           .run(card.name, description === undefined ? card.description : description, data === undefined ? card.card_data : data, new Date().toISOString(), actor.id, id);
@@ -161,7 +161,9 @@ export function createCardHandler({ db, authenticate }) {
         const actor = authenticate(req);
         const card = row(id);
         if (!card) throw new HttpError(404, "Convention card not found.");
-        if (!["owner", "admin"].includes(roleOf(card, actor))) throw new HttpError(403, "Only the owner or an administrator can delete this card.");
+        if (roleOf(card, actor) === "viewer") throw new HttpError(403, "Only the card's two players or an administrator can delete this card.");
+        // Before the delete, which also removes the editor rows.
+        queueCardDeleted(db, { card, playerIds: [card.owner_id, ...editorsOf(id).map(e => e.id)], actor });
         db.prepare("DELETE FROM convention_cards WHERE id=?").run(id);
         log(actor, "deleted", card);
       });

@@ -42,16 +42,24 @@ export function queueChanges(db, { game, before, after, actor, cancelledGame = f
       .run(randomBytes(16).toString("hex"), event, id, member.email, JSON.stringify(payload), now, now);
   }
 }
+// Queues one notice about a convention card, unless the recipient did it themselves or cannot be mailed.
+function queueCardNotice(db, { kind, card, memberId, actor, extra = {}, now }) {
+  if (memberId === actor.id) return;
+  const member = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(memberId);
+  if (!member || member.active !== 1 || wildcardType(member.name) || !preference(db, memberId).enabled) return;
+  if (db.prepare("SELECT 1 FROM guest_accounts WHERE member_id=? AND activated_at IS NULL").get(memberId)) return;
+  const actorEmail = db.prepare("SELECT email FROM members WHERE id=?").get(actor.id)?.email || null;
+  const payload = { kind, memberName: member.name, card: { id: card.id, name: card.name }, ...extra, actorName: actor.name, actorEmail };
+  db.prepare("INSERT INTO notification_outbox(id,event_id,member_id,email,payload_json,created_at,next_attempt) VALUES(?,?,?,?,?,?,?)")
+    .run(randomBytes(16).toString("hex"), randomBytes(16).toString("hex"), memberId, member.email, JSON.stringify(payload), now, now);
+}
 // Tells the partner that a convention card was created or duplicated with them.
 export function queueCardShared(db, { card, partnerId, actor, copied = false, now = Date.now() }) {
-  if (partnerId === actor.id) return;
-  const member = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(partnerId);
-  if (!member || member.active !== 1 || wildcardType(member.name) || !preference(db, partnerId).enabled) return;
-  if (db.prepare("SELECT 1 FROM guest_accounts WHERE member_id=? AND activated_at IS NULL").get(partnerId)) return;
-  const actorEmail = db.prepare("SELECT email FROM members WHERE id=?").get(actor.id)?.email || null;
-  const payload = { kind: "card-shared", memberName: member.name, card: { id: card.id, name: card.name }, copied, actorName: actor.name, actorEmail };
-  db.prepare("INSERT INTO notification_outbox(id,event_id,member_id,email,payload_json,created_at,next_attempt) VALUES(?,?,?,?,?,?,?)")
-    .run(randomBytes(16).toString("hex"), randomBytes(16).toString("hex"), partnerId, member.email, JSON.stringify(payload), now, now);
+  queueCardNotice(db, { kind: "card-shared", card, memberId: partnerId, actor, extra: { copied }, now });
+}
+// Tells the card's players that it was deleted; the one who deleted it is not told.
+export function queueCardDeleted(db, { card, playerIds, actor, now = Date.now() }) {
+  for (const memberId of playerIds) queueCardNotice(db, { kind: "card-deleted", card, memberId, actor, now });
 }
 export function mailConfiguration(env = process.env) {
   if (env.EMAIL_ENABLED !== "1") throw new Error("Email delivery is disabled. Set EMAIL_ENABLED=1 only after reviewing the Email notifications section of OPERATIONS.md.");
@@ -89,9 +97,19 @@ function renderCard(payload, token, site) {
     text: `Hello ${payload.memberName},\n\n${actorName} ${payload.copied ? "duplicated a convention card" : "created a convention card"} with you as partner: ${card.name}. You can both edit it.\n\nOpen the card (sign in if asked): ${site}/#cards/${card.id}\n\n${optOut(site, token)}\n\nChinese American Bridge Club\n`
   };
 }
+function renderCardDeleted(payload, token, site) {
+  const { card, actorName } = payload;
+  return {
+    from: MAIL_FROM,
+    ...replyTo(payload.actorEmail),
+    subject: `${actorName} deleted a convention card`.replace(/[\r\n]/g, " ").slice(0, 240),
+    text: `Hello ${payload.memberName},\n\n${actorName} deleted the convention card ${card.name}. It is no longer on the club site.\n\n${optOut(site, token)}`
+  };
+}
 export function renderMail(payload, token, site = "https://cabc.club") {
   if (payload.kind === "guest-invite") return renderInvite(payload, site);
   if (payload.kind === "card-shared") return renderCard(payload, token, site);
+  if (payload.kind === "card-deleted") return renderCardDeleted(payload, token, site);
   const { kind, game, partner } = payload;
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${game.date}T12:00:00Z`));
   const [hour, minute] = game.time.split(":").map(Number);
@@ -186,18 +204,18 @@ export async function processQueue(db, { transport, batch = 5, site = "https://c
         continue;
       }
       const pref = preference(db, row.member_id);
-      const isCard = payload.kind === "card-shared";
+      const isCard = payload.kind === "card-shared" || payload.kind === "card-deleted";
       const currentGame = isCard ? null : db.prepare("SELECT date,time,name FROM games WHERE id=?").get(payload.game.id);
       const currentEntry = isCard ? null : db.prepare("SELECT e.partner_id,m.name AS partner FROM entries e LEFT JOIN members m ON m.id=e.partner_id WHERE e.game_id=? AND e.member_id=?")
         .get(payload.game.id, row.member_id);
-      const stillPartner = isCard && !!db.prepare("SELECT 1 FROM convention_card_editors e JOIN convention_cards c ON c.id=e.card_id WHERE c.id=? AND e.member_id=?")
+      const stillPartner = payload.kind === "card-shared" && !!db.prepare("SELECT 1 FROM convention_card_editors e JOIN convention_cards c ON c.id=e.card_id WHERE c.id=? AND e.member_id=?")
         .get(payload.card.id, row.member_id);
       // Never deliver an old registration after a cancellation, re-pairing or
       // schedule change while an earlier SMTP attempt was backing off.
       const matchingGame = !isCard && currentGame && ["date", "time", "name"].every(key => currentGame[key] === payload.game[key]);
       const superseded = payload.kind === "registered" ? !matchingGame || !currentEntry || (currentEntry.partner || null) !== payload.partner
         : payload.kind === "partner-cancelled" ? !matchingGame || !currentEntry || currentEntry.partner_id !== null
-        : payload.kind === "cancelled" ? !!currentEntry : isCard ? !stillPartner : false;
+        : payload.kind === "cancelled" ? !!currentEntry : payload.kind === "card-shared" ? !stillPartner : false;
       if (!member || member.active !== 1 || wildcardType(member.name) || !pref.enabled || member.email !== row.email ||
           superseded ||
           now() - row.created_at > 48 * 3600000 || !isCard && payload.game.date < new Intl.DateTimeFormat("en-CA", {
