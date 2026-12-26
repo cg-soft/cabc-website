@@ -1,17 +1,17 @@
 # Operations: install, upgrade and run
 
-Production layout (Dathorn): application code in `~/src/cabc-minimal`, public files directly in `~/public_html`, the private database outside both. Nothing here is deployed automatically; every step on the server is manual.
+Production layout (Dathorn): application code in `~/src/cabc-minimal`, public files directly in `~/public_html`, the private database in `private/` inside the application directory, never in the public directory. Nothing here is deployed automatically; every step on the server is manual.
 
 ## Layout and settings
 
 | What | Where / value |
 |---|---|
 | Application directory | `/home/cabc/src/cabc-minimal` (all `.mjs`, `.cjs`, `.sql`, `package.json`) |
-| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `print.mjs`, `roster.mjs`, `documents.mjs`, `panels.mjs`, `profile-page.mjs`, `accounts.mjs`, `reports-page.mjs`, `markdown.mjs`, `slides-page.mjs`, `cards-page.mjs`, `guests-page.mjs`, `calendar.mjs`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`, `card/`) |
+| Public directory | `/home/cabc/public_html` (the contents of `public/`: `index.html`, `app.js`, `style.css`, `config.js`, `web-app.js`, `pdf-viewer.mjs`, `print.mjs`, `roster.mjs`, `documents.mjs`, `panels.mjs`, `profile-page.mjs`, `accounts.mjs`, `reports-page.mjs`, `markdown.mjs`, `slides-page.mjs`, `cards-page.mjs`, `guests-page.mjs`, `calendar.mjs`, `network-page.mjs`, `sw.js`, `manifest.webmanifest`, icons, `club-logo.png`, `slides/`, `help/`, `vendor/`, `card/`) |
 | Node | 22.13 or newer. Dathorn: `/opt/alt/alt-nodejs24/root/usr/bin/node`; use the absolute path in terminals and cron |
 | Startup file | `app.cjs`, as the managed Node application's entry point |
 | `PUBLIC_DIR` | Absolute path of the public directory, set on the managed application |
-| `DB_PATH` | Absolute path of the live database, outside every public directory. Dathorn: `/home/cabc/src/cabc-minimal/private/cabc-minimal` |
+| `DB_PATH` | Path of the live database, outside every public directory. Dathorn: `/home/cabc/src/cabc-minimal/private/cabc-minimal`. The managed application's setting there is the relative `private/cabc-minimal`; use the absolute path in terminals and cron |
 | `PORT` | Default 5005 (the host normally supplies it) |
 
 Never upload or overwrite the database, `config.js` routing, `.htaccess`, symlinks or `node_modules`. Do not run the app from a public directory. `app.cjs` refuses preview mode and fictional preview data. Startup checks the schema and never migrates.
@@ -49,15 +49,17 @@ Then add members through Add member in the browser, or in bulk with the importer
 
 ## Upgrading
 
-1. **Back up first** (`backup.mjs run`).
-2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are `server.mjs`, `db.mjs`, `release.mjs`, `icalendar.mjs`, `notifications.mjs`, `documents.mjs`, `pdf-assets.mjs`, `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`, `profile.mjs`, `game-types.mjs`, `app.cjs`, `schema.sql` and `package.json`.
-3. **Check the schema.** There are no versioned migrations: `schema.sql` is the complete database structure and the app refuses to start on a database that lacks any part of it (the message names what is missing). When a release adds tables, run `node manage.mjs upgrade` first (see Schema upgrades). The production database already has everything.
+1. **Back up first** with `backup.mjs run`, including the backup settings (see Backups).
+2. **Upload** the changed application files to the application directory and the changed `public/` files to the public directory. Uploading the whole set of runtime files is always safe; a partial upload must include every file the change touches. The backend files are:
+   - the app: `app.cjs`, `server.mjs`, `db.mjs`, `release.mjs`, `schema.sql`, `package.json`, `package-lock.json`, `convention-cards.mjs`, `documents.mjs`, `game-types.mjs`, `guests.mjs`, `icalendar.mjs`, `notifications.mjs`, `partnership-graph.mjs`, `pdf-assets.mjs`, `profile.mjs`, `reports.mjs`, `slides.mjs`
+   - the command-line tools: `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`
+3. **Check the schema.** `schema.sql` is the complete database structure, and the app refuses to start on a database that lacks a table, column or trigger (the message names what is missing). When a release adds tables, run `manage.mjs upgrade` before restarting (see Schema upgrades).
 4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers. `index.html` links `style.css`, `web-app.js` and `app.js` with a `?v=` release stamp, so upload `index.html` with them and browsers fetch the new files by themselves; `sw.js` is a small network-first service worker that stores nothing and makes the Home Screen app check the server on every open, so releases appear without re-adding it. Upload `sw.js` with the first release that has it; a phone running an older copy needs one re-add, or a clear of the site data, to pick it up.
 5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
 
 ### Database schema
 
-`schema.sql` is the one source of truth. A new installation runs `node manage.mjs init`, which creates every table, column and trigger in one step and records schema version 1. Startup checks that the expected tables, columns and triggers exist and never changes an existing database. If a later release has to change the structure of a database that already holds data, it will add an explicit migration and raise the schema version at that time; until then there is nothing to run.
+`schema.sql` is the one source of truth. A new installation runs `node manage.mjs init`, which creates every table, column and trigger in one step and records schema version 1. Startup checks that the expected tables, columns and triggers exist and never changes an existing database. A release that adds tables, indexes or triggers needs `manage.mjs upgrade` (see Schema upgrades). There are no versioned migrations: a release that changes an existing table, such as adding a column, would have to add an explicit migration.
 
 For a second instance: set its own `DB_PATH`, run `init`, create the first administrator, and use the same application files as the first instance.
 
@@ -90,11 +92,21 @@ The `npm run members:import` and `npm run contacts:import` shortcuts work too, b
 
 ## Backups
 
+On Dathorn, set all of these before any `backup.mjs` command. With only `DB_PATH`, the script looks for the key and backups beside the database and stops with "Backup key is missing".
+
 ```bash
-export DB_PATH=...  BACKUP_DIR=/home/cabc/private/cabc-minimal/backups
-export BACKUP_KEY_PATH=/home/cabc/private/cabc-minimal/backup-key.hex  BACKUP_KEEP=12
+cd /home/cabc/src/cabc-minimal
+umask 077
+export DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal
+export BACKUP_DIR=/home/cabc/private/cabc-minimal/backups
+export BACKUP_KEY_PATH=/home/cabc/private/cabc-minimal/backup-key.hex BACKUP_KEEP=12
+/opt/alt/alt-nodejs24/root/usr/bin/node backup.mjs run      # one encrypted backup now
+```
+
+The other commands, with `node` meaning the same absolute path on Dathorn:
+
+```bash
 node backup.mjs setup      # once: creates the key (store a copy elsewhere)
-node backup.mjs run        # one encrypted backup now
 node backup.mjs cron       # prints the Sunday 03:00 cron line to install
 node backup.mjs verify BACKUP_FILE
 node backup.mjs restore BACKUP_FILE /path/to/restore-check.sqlite   # never over production
@@ -108,7 +120,7 @@ Members turn notices on or off in Profile (administrators can do so for a member
 
 Registration and cancellation mail is queued by the app and sent by a separate worker; SMTP never runs inside a calendar request, so mail outages do not block registration.
 
-1. Run `npm ci --omit=dev --ignore-scripts` to install `nodemailer` (upload `node_modules/nodemailer/` complete if you build elsewhere).
+1. Install `nodemailer`. On Dathorn it is already installed, and `node_modules` there is a link into the host's Node environment: do not run `npm ci` in the application directory or upload `node_modules`. If `package.json` changes its dependencies, upload it with `package-lock.json` and use **Run NPM Install** on the host's Setup Node.js App page. On a server without that link, run `npm ci --omit=dev --ignore-scripts`.
 2. Create a private env file (for example `/home/cabc/private/cabc-mail.env`, mode 600), outside every public directory:
 
 ```text
@@ -146,13 +158,13 @@ Website-only releases change only the frontend stamp and need no restart; any ba
 ## Troubleshooting
 
 - 404 for `app.js`, `config.js` or `style.css`: the public files are not in the public directory, or `PUBLIC_DIR` is wrong.
-- "Incompatible database schema" or "schema is incomplete" at startup: the database was not created from this release's `schema.sql`. Check `DB_PATH` points at the live file, or restore a backup; startup never alters a database.
+- "Incompatible database schema" or "schema is incomplete" at startup: the database lacks something in this release's `schema.sql`. Check `DB_PATH` points at the live file. If tables or triggers are missing after an upload, back up and run `manage.mjs upgrade`; otherwise restore a backup. Startup never alters a database.
 - Commands report "Database not initialized": `DB_PATH` is relative, mistyped or points at a different file. Use the absolute live path and the absolute Node path.
 - A feature seems missing after an upload: check the About version panel for a frontend/backend mismatch, then restart.
 
 ## Schema upgrades (one command)
 
-When a release adds tables (the slideshow, convention cards and guest accounts each did), upload the files, then run once, before restarting: `DB_PATH=<database file> node manage.mjs upgrade`. It applies `schema.sql`, which only adds what is missing, and never changes existing data; running it again changes nothing. The new code refuses to start until the structure is complete. Back up first. Releases that add no tables need no such step.
+When a release adds tables (the slideshow, convention cards and guest accounts each did), back up, upload the files, then run once, before restarting: `manage.mjs upgrade`, in the form shown under Command reference. It applies `schema.sql`, which adds missing tables, indexes and triggers. It does not add columns to existing tables or change existing data, and running it again changes nothing. The new code refuses to start until the structure is complete. Releases that add no tables need no such step.
 
 Tables added this way: the slideshow pictures live in `slides`; convention cards in `convention_cards` and `convention_card_editors`; guest accounts in `guest_accounts` and `guest_invites`. A guest is a member row with a `guest_accounts` row, and promoting the guest deletes that row. Invitation links last 7 days and a member can send 10 invitations a day.
 
