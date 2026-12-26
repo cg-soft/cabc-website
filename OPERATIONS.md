@@ -16,6 +16,13 @@ Production layout (Dathorn): application code in `~/src/cabc-minimal`, public fi
 
 Never upload or overwrite the database, `config.js` routing, `.htaccess`, symlinks or `node_modules`. Do not run the app from a public directory. `app.cjs` refuses preview mode and fictional preview data. Startup checks the schema and never migrates.
 
+Check the runtime once:
+
+```bash
+node --version
+node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync(':memory:'); console.log(db.prepare('SELECT 1 AS ok').get())"
+```
+
 ### One address (www redirect)
 
 The web server serves the public files itself, so the `www.` redirect belongs in the public directory's `.htaccess`, not in the app. Add it once, above the block marked CloudLinux Passenger, after saving a copy of the file. Edit the file in place; never replace it.
@@ -27,13 +34,6 @@ RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
 RewriteCond %{REQUEST_URI} !^/\.well-known/
 RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]
 </IfModule>
-```
-
-Check the runtime once:
-
-```bash
-node --version
-node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync(':memory:'); console.log(db.prepare('SELECT 1 AS ok').get())"
 ```
 
 ## First installation
@@ -55,7 +55,7 @@ Then add members through Add member in the browser, or in bulk with the importer
    - the command-line tools: `manage.mjs`, `merge-member.mjs`, `pair-report.mjs`, `import-members.mjs`, `import-contacts.mjs`, `backup.mjs`, `mail-worker.mjs`
 3. **Check the schema.** `schema.sql` is the complete database structure, and the app refuses to start on a database that lacks a table, column or trigger (the message names what is missing). When a release adds tables, run `manage.mjs upgrade` before restarting (see Schema upgrades).
 4. **Restart** the Node application when any backend file changed. Website-only updates (`public/` files) need no restart; hard-refresh browsers. `index.html` links `style.css`, `web-app.js` and `app.js` with a `?v=` release stamp, so upload `index.html` with them and browsers fetch the new files by themselves; `sw.js` is a small network-first service worker that stores nothing and makes the Home Screen app check the server on every open, so releases appear without re-adding it. Upload `sw.js` with the first release that has it; a phone running an older copy needs one re-add, or a clear of the site data, to pick it up.
-5. **Verify**: `curl -I https://cabc.club/app.js` and `/style.css` should return 200 from the public directory, and About, Website version should show matching frontend and backend versions (see Versioning).
+5. **Verify**: on the server, `curl -I https://cabc.club/app.js` and the same for `/style.css` should return 200 (from another machine the host's bot check may answer with a "please wait" page instead), and About, Website version should show matching frontend and backend versions (see Versioning).
 
 ### Database schema
 
@@ -76,14 +76,16 @@ env DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal /opt/alt/alt-nodejs
 
 | Command | Notes |
 |---|---|
-| `manage.mjs init` | One time; refuses if an administrator exists |
+| `manage.mjs init` | One time; refuses if any account exists |
 | `manage.mjs reset-password` | Asks for the email, prints a new password once, ends that account's sessions; will not reactivate an inactive account |
 | `manage.mjs promote` / `demote` | Asks for the email. Promote keeps the account signed in (ask them to sign out and back in) and refuses an inactive account. Demote requires typing `DEMOTE`, ends the account's sessions and refuses to remove the last active administrator |
 | `manage.mjs merge-member [--dry-run]` | Asks for the email to keep and the duplicate to retire; shows the plan; applying needs typing `MERGE`. Moves registrations, partner links and team places, refuses on conflicting bookings, deactivates the duplicate. Needs `merge-member.mjs`. Run the dry run first |
 | `manage.mjs login-history [days]` | Last 30 days by default |
+| `manage.mjs never-logged-in` | Read-only; active members with no recorded sign-in, leaving out guests and placeholders |
 | `manage.mjs pair-report [--played]` | Read-only; no restart; needs `manage.mjs` and `pair-report.mjs` |
 | `import-members.mjs FILE --dry-run` then `--apply` | CSV header `name,email,initial-password` (template in `examples/members-template.csv`); adds accounts only, never overwrites credentials; `--skip-existing` ignores known emails. `chmod 600` the CSV, delete it afterwards, and give members their passwords privately |
 | `import-contacts.mjs FILE --dry-run` then `--apply` | CSV has an `email` column plus any of `address`, `home-phone`, `work-phone`, `cell-phone` (template in `examples/contacts-template.csv`). Members are matched by email; blank cells never clear anything; existing values are kept unless `--overwrite`. Inactive or unknown emails reject the whole file. `chmod 600` the CSV and delete it afterwards |
+| `manage.mjs upgrade` | Adds missing tables, indexes and triggers; back up first (see Schema upgrades) |
 | `manage.mjs preview` | Fictional data for an isolated preview only (`PREVIEW_MODE=1`), never real data |
 
 `manage.mjs` commands that change accounts need an interactive terminal.
@@ -142,7 +144,7 @@ MAIL_BATCH_SIZE=5
 
 4. If a message fails: `mail-worker.mjs review` lists problems; `mail-worker.mjs retry ID --confirm-may-duplicate` re-sends one (it may duplicate if the first attempt actually went out). To stop mail, set `EMAIL_ENABLED=0`.
 
-Rules: the person acting is never notified of their own action; a real partner is told when registered or left without a partner; a member is told when someone else cancels for them; game deletion notifies registrants once; the partner is told when a convention card with them is created, duplicated or deleted; opt-outs always apply; placeholders never receive mail; reminders, announcements and game edits are not sent.
+Rules: the person acting is never notified of their own action; a real partner is told when registered or left without a partner; a member is told when someone else cancels for them; game deletion notifies registrants once; the partner is told when a convention card with them is created, duplicated or deleted; opt-outs apply to every notice except a guest invitation; placeholders never receive mail; reminders, announcements and game edits are not sent.
 
 ## Versioning
 
