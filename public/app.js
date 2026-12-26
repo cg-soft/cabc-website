@@ -1,5 +1,5 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+4d6e7c4de98a";
+  const FRONTEND_VERSION = "1.0.1+3d598a5d4f7f";
   const EXPECTED_BACKEND_VERSION = "1.0.1+ee8e1252bd3c";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
@@ -385,7 +385,7 @@
       <p class="changes-note">It is built with the following third-party software and material. Thank you to their authors.</p>
       <ul class="credits-list">${CREDITS.map(([name, use, license, url]) => `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span>${esc(use)}. License: ${esc(license)}.</span></li>`).join("")}</ul>
       </div></details>
-      <div class="small-note">The homepage currently uses illustrative photographs, not photographs of the club’s venue.</div></main>`;
+      </main>`;
     void loadBackendVersion(app.querySelector(".version-panel"));
     void showAboutText();
     if (state.user) void loadViewWildcards();

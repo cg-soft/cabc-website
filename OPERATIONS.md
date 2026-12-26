@@ -76,7 +76,7 @@ env DB_PATH=/home/cabc/src/cabc-minimal/private/cabc-minimal /opt/alt/alt-nodejs
 |---|---|
 | `manage.mjs init` | One time; refuses if an administrator exists |
 | `manage.mjs reset-password` | Asks for the email, prints a new password once, ends that account's sessions; will not reactivate an inactive account |
-| `manage.mjs promote` / `demote` | Asks for the email; ends the account's sessions. Demote requires typing `DEMOTE` and refuses to remove the last active administrator |
+| `manage.mjs promote` / `demote` | Asks for the email. Promote keeps the account signed in (ask them to sign out and back in) and refuses an inactive account. Demote requires typing `DEMOTE`, ends the account's sessions and refuses to remove the last active administrator |
 | `manage.mjs merge-member [--dry-run]` | Asks for the email to keep and the duplicate to retire; shows the plan; applying needs typing `MERGE`. Moves registrations, partner links and team places, refuses on conflicting bookings, deactivates the duplicate. Needs `merge-member.mjs`. Run the dry run first |
 | `manage.mjs login-history [days]` | Last 30 days by default |
 | `manage.mjs pair-report [--played]` | Read-only; no restart; needs `manage.mjs` and `pair-report.mjs` |
