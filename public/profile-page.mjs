@@ -98,8 +98,8 @@ export function createProfile(host) {
           <label>Cell phone<input name="cellPhone" type="tel" maxlength="40" autocomplete="${other ? "off" : "tel"}" value="${esc(data.contact.cellPhone)}"></label>
           <p class="small-note">All optional. Phone numbers may include an extension, such as (415) 555-0123 x45. Clear a box to remove it.</p>
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save contact details</button></form>`;
-    const email = `<form id="profile-email-form" ${attrs}><label>Registration and cancellation emails<select name="enabled" aria-label="Registration and cancellation emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
-          <p class="small-note">Includes partner registrations, cancellations and cancelled games. Turning emails off does not change registrations.</p>
+    const email = `<form id="profile-email-form" ${attrs}><label>Notification emails<select name="enabled" aria-label="Notification emails"><option value="true"${data.emailEnabled ? " selected" : ""}>On (default)</option><option value="false"${data.emailEnabled ? "" : " selected"}>Off</option></select></label>
+          <p class="small-note">Includes partner registrations, cancellations, cancelled games and new convention cards. Turning emails off does not change registrations.</p>
           <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Save email preferences</button></form>`;
     const password = other ? `<form id="profile-password-form" ${attrs}>
           <label>Your administrator password<input name="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>

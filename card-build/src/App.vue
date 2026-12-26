@@ -34,5 +34,10 @@ onMounted(async () => {
 
 <style scoped>
 .app { max-width: var(--max-width); margin: 0 auto; padding: 8px 12px 32px; }
+/* The buttons stay in sight while the card scrolls, so Save is always at hand. */
+.app :deep(.card-toolbar) { position: sticky; top: 0; z-index: 20; padding: 6px 0; margin-bottom: 8px; background: #f5f3ef; }
+.app :deep(.tool-group:empty) { display: none; }
+.app :deep(.tool-group:empty + .tool-group) { padding-left: 0; border-left: none; }
+.app :deep(.card-toolbar .btn) { padding-left: 9px; padding-right: 9px; }
 .problem { padding: 12px; background: #fee2e2; border-radius: 8px; }
 </style>

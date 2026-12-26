@@ -42,6 +42,17 @@ export function queueChanges(db, { game, before, after, actor, cancelledGame = f
       .run(randomBytes(16).toString("hex"), event, id, member.email, JSON.stringify(payload), now, now);
   }
 }
+// Tells the partner that a convention card was created or duplicated with them.
+export function queueCardShared(db, { card, partnerId, actor, copied = false, now = Date.now() }) {
+  if (partnerId === actor.id) return;
+  const member = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(partnerId);
+  if (!member || member.active !== 1 || wildcardType(member.name) || !preference(db, partnerId).enabled) return;
+  if (db.prepare("SELECT 1 FROM guest_accounts WHERE member_id=? AND activated_at IS NULL").get(partnerId)) return;
+  const actorEmail = db.prepare("SELECT email FROM members WHERE id=?").get(actor.id)?.email || null;
+  const payload = { kind: "card-shared", memberName: member.name, card: { id: card.id, name: card.name }, copied, actorName: actor.name, actorEmail };
+  db.prepare("INSERT INTO notification_outbox(id,event_id,member_id,email,payload_json,created_at,next_attempt) VALUES(?,?,?,?,?,?,?)")
+    .run(randomBytes(16).toString("hex"), randomBytes(16).toString("hex"), partnerId, member.email, JSON.stringify(payload), now, now);
+}
 export function mailConfiguration(env = process.env) {
   if (env.EMAIL_ENABLED !== "1") throw new Error("Email delivery is disabled. Set EMAIL_ENABLED=1 only after reviewing the Email notifications section of OPERATIONS.md.");
   if (!env.DB_PATH || !path.isAbsolute(env.DB_PATH)) throw new Error("Set the existing private database's absolute DB_PATH for the mail worker.");
@@ -67,8 +78,20 @@ function renderInvite(payload, site) {
     text: `Hello ${payload.memberName},\n\n${payload.inviterName} has invited you to play bridge with the Chinese American Bridge Club. Use the link below to choose a password and see the playing dates you are invited to. The link works once and expires in ${payload.days} days.\n\n${link}\n\nIf you were not expecting this message, you can ignore it. Replies go to ${payload.inviterName}.\n`
   };
 }
+const replyTo = address => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(address || "") ? { replyTo: address } : {};
+const optOut = (site, token) => `Email notifications are on by default. To stop them, open this link and confirm:\n${site}/#email-opt-out/${token}\n\nYou can turn emails back on in Email notifications while signed in.`;
+function renderCard(payload, token, site) {
+  const { card, actorName } = payload;
+  return {
+    from: MAIL_FROM,
+    ...replyTo(payload.actorEmail),
+    subject: `${actorName} added you to a convention card`.replace(/[\r\n]/g, " ").slice(0, 240),
+    text: `Hello ${payload.memberName},\n\n${actorName} ${payload.copied ? "duplicated a convention card" : "created a convention card"} with you as partner: ${card.name}. You can both edit it.\n\nOpen the card (sign in if asked): ${site}/#cards/${card.id}\n\n${optOut(site, token)}\n\nChinese American Bridge Club\n`
+  };
+}
 export function renderMail(payload, token, site = "https://cabc.club") {
   if (payload.kind === "guest-invite") return renderInvite(payload, site);
+  if (payload.kind === "card-shared") return renderCard(payload, token, site);
   const { kind, game, partner } = payload;
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${game.date}T12:00:00Z`));
   const [hour, minute] = game.time.split(":").map(Number);
@@ -91,7 +114,7 @@ export function renderMail(payload, token, site = "https://cabc.club") {
     // Replies go to whoever triggered the notice; older queued notices have no address and use From.
     ...(/^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(payload.actorEmail || "") ? { replyTo: payload.actorEmail } : {}),
     subject: `${heading}: ${title} (${game.date})`.replace(/[\r\n]/g, " ").slice(0, 240),
-    text: `Hello ${payload.memberName},\n\n${summary}\n\n${title}\n${date}\n${time}\n${payload.delegated ? `\nChanged by ${payload.actorName}.\n` : ""}\nOpen the calendar: ${site}/#calendar\n\nEmail notifications are on by default. To stop registration and cancellation emails, open this link and confirm:\n${site}/#email-opt-out/${token}\n\nYou can turn emails back on in Email notifications while signed in. This does not change your game registrations.\n\nChinese American Bridge Club\n`
+    text: `Hello ${payload.memberName},\n\n${summary}\n\n${title}\n${date}\n${time}\n${payload.delegated ? `\nChanged by ${payload.actorName}.\n` : ""}\nOpen the calendar: ${site}/#calendar\n\n${optOut(site, token)} This does not change your game registrations.\n\nChinese American Bridge Club\n`
   };
 }
 // Only generic codes are persisted/logged, never SMTP credentials or server replies.
@@ -163,18 +186,21 @@ export async function processQueue(db, { transport, batch = 5, site = "https://c
         continue;
       }
       const pref = preference(db, row.member_id);
-      const currentGame = db.prepare("SELECT date,time,name FROM games WHERE id=?").get(payload.game.id);
-      const currentEntry = db.prepare("SELECT e.partner_id,m.name AS partner FROM entries e LEFT JOIN members m ON m.id=e.partner_id WHERE e.game_id=? AND e.member_id=?")
+      const isCard = payload.kind === "card-shared";
+      const currentGame = isCard ? null : db.prepare("SELECT date,time,name FROM games WHERE id=?").get(payload.game.id);
+      const currentEntry = isCard ? null : db.prepare("SELECT e.partner_id,m.name AS partner FROM entries e LEFT JOIN members m ON m.id=e.partner_id WHERE e.game_id=? AND e.member_id=?")
         .get(payload.game.id, row.member_id);
+      const stillPartner = isCard && !!db.prepare("SELECT 1 FROM convention_card_editors e JOIN convention_cards c ON c.id=e.card_id WHERE c.id=? AND e.member_id=?")
+        .get(payload.card.id, row.member_id);
       // Never deliver an old registration after a cancellation, re-pairing or
       // schedule change while an earlier SMTP attempt was backing off.
-      const matchingGame = currentGame && ["date", "time", "name"].every(key => currentGame[key] === payload.game[key]);
+      const matchingGame = !isCard && currentGame && ["date", "time", "name"].every(key => currentGame[key] === payload.game[key]);
       const superseded = payload.kind === "registered" ? !matchingGame || !currentEntry || (currentEntry.partner || null) !== payload.partner
         : payload.kind === "partner-cancelled" ? !matchingGame || !currentEntry || currentEntry.partner_id !== null
-        : payload.kind === "cancelled" ? !!currentEntry : false;
+        : payload.kind === "cancelled" ? !!currentEntry : isCard ? !stillPartner : false;
       if (!member || member.active !== 1 || wildcardType(member.name) || !pref.enabled || member.email !== row.email ||
           superseded ||
-          now() - row.created_at > 48 * 3600000 || payload.game.date < new Intl.DateTimeFormat("en-CA", {
+          now() - row.created_at > 48 * 3600000 || !isCard && payload.game.date < new Intl.DateTimeFormat("en-CA", {
             timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit"
           }).format(new Date(now()))) {
         db.prepare("UPDATE notification_outbox SET state='skipped',locked_until=NULL,last_error='Opted out, inactive, changed address, expired or superseded notification.' WHERE id=?").run(row.id);

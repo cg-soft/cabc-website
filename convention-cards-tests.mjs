@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, addMember } from "./db.mjs";
+import { processQueue, setPreference } from "./notifications.mjs";
 import { startServer, baseUrl, loginWith, cleanup } from "./test-helpers.mjs";
 
 test("convention cards", async t => {
@@ -31,6 +32,10 @@ test("convention cards", async t => {
       assert.equal((await call("POST", "/convention-cards", ann, { copyFrom: "x" })).status, 400);
       assert.equal((await call("POST", "/convention-cards", ann, { name: "Ann & Bob", editorIds: [999] })).status, 400);
       assert.equal((await call("POST", "/convention-cards", ann, { editorIds: [ids.Bob, ids.Cy] })).status, 400, "a card has a single partner");
+      for (const body of [{}, { editorIds: [] }, { editorIds: [ids.Ann] }]) {
+        const refused = await call("POST", "/convention-cards", ann, body);
+        assert.deepEqual([refused.status, refused.body.error], [400, "Choose the partner who plays this card."]);
+      }
       const made = await call("POST", "/convention-cards", ann, { name: "Ann & Bob", editorIds: [ids.Bob, ids.Ann] });
       assert.equal(made.status, 201);
       card = made.body.card;
@@ -52,19 +57,57 @@ test("convention cards", async t => {
       assert.equal((await call("PUT", `/convention-cards/${card.id}`, ann, { version: 3, cardData: [1] })).status, 400);
       assert.equal((await call("PUT", `/convention-cards/${card.id}`, ann, { version: 3, cardData: { big: "x".repeat(270000) } })).status, 413);
     });
-    await t.test("only the owner or an administrator changes editors or deletes", async () => {
-      assert.equal((await call("PUT", `/convention-cards/${card.id}/editors`, bob, { editorIds: [] })).status, 403);
-      assert.equal((await call("PUT", `/convention-cards/${card.id}/editors`, ann, { editorIds: [ids.Cy] })).body.card.editors[0].name, "QA Cy");
-      assert.equal((await call("GET", `/convention-cards/${card.id}`, ann)).body.card.name, "QA Ann and QA Cy", "changing the partner renames the card");
+    await t.test("the partner is fixed; duplicate for another, and only the owner or an administrator deletes", async () => {
+      for (const token of [ann, admin])
+        assert.equal((await call("PUT", `/convention-cards/${card.id}/editors`, token, { editorIds: [ids.Cy] })).status, 404);
       const copy = await call("POST", "/convention-cards", bob, { copyFrom: card.id, editorIds: [ids.Cy] });
       assert.equal(copy.status, 201);
       assert.deepEqual([copy.body.card.name, copy.body.card.cardData], ["QA Bob and QA Cy", { a: 2, metadata: { partner_names: "QA Bob and QA Cy" } }], "a duplicate copies the contents and carries the new names");
-      assert.equal((await call("POST", "/convention-cards", bob, { copyFrom: 9999 })).status, 404);
+      assert.equal((await call("POST", "/convention-cards", bob, { copyFrom: 9999, editorIds: [ids.Cy] })).status, 404);
       assert.equal((await call("DELETE", `/convention-cards/${card.id}`, bob, {})).status, 403);
       assert.equal((await call("DELETE", `/convention-cards/${card.id}`, admin, {})).status, 200);
       assert.equal((await call("GET", `/convention-cards/${card.id}`, ann)).status, 404);
       const actions = db.prepare("SELECT value FROM metadata WHERE key LIKE 'card-audit:%'").all().map(r => JSON.parse(r.value).action).sort();
-      assert.deepEqual(actions, ["created", "created", "deleted", "shared"]);
+      assert.deepEqual(actions, ["created", "created", "deleted"]);
     });
   } finally { await cleanup({ server, db, directory }); }
+});
+
+test("the partner is emailed about a new or duplicated convention card", async t => {
+  const directory = mkdtempSync(path.join(tmpdir(), "cabc-card-mail-"));
+  const db = openDatabase(path.join(directory, "club.sqlite"), true);
+  const password = "Fictional-cards-tests-12345";
+  const ids = {};
+  for (const n of ["Ann", "Bob", "Cy"]) ids[n] = addMember(db, { name: `QA ${n}`, email: `${n.toLowerCase()}@example.test`, password });
+  db.prepare("INSERT INTO metadata VALUES('preview','1')").run();
+  const server = await startServer(db);
+  t.after(() => cleanup({ server, db, directory }));
+  const base = baseUrl(server), login = loginWith(base, password);
+  const ann = await login("ann@example.test"), cy = await login("cy@example.test");
+  const create = async (token, body) => {
+    const r = await fetch(`${base}/api/convention-cards`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    assert.equal(r.status, 201);
+    return (await r.json()).card;
+  };
+  const queued = () => db.prepare("SELECT member_id,payload_json FROM notification_outbox ORDER BY rowid").all()
+    .map(r => ({ to: r.member_id, ...JSON.parse(r.payload_json) }));
+  const card = await create(ann, { editorIds: [ids.Bob] });
+  assert.deepEqual(queued().map(n => [n.to, n.kind, n.copied, n.card.id]), [[ids.Bob, "card-shared", false, card.id]]);
+  const copy = await create(cy, { copyFrom: card.id, editorIds: [ids.Bob] });
+  assert.deepEqual([queued()[1].to, queued()[1].copied], [ids.Bob, true]);
+  setPreference(db, ids.Bob, false);
+  await create(ann, { editorIds: [ids.Bob] });
+  assert.equal(queued().length, 2, "opted-out people get nothing");
+  setPreference(db, ids.Bob, true);
+  db.prepare("DELETE FROM convention_card_editors WHERE card_id=?").run(copy.id);
+  // Delivery is refused for preview data, so drop the flag the test server needed.
+  db.prepare("DELETE FROM metadata WHERE key='preview'").run();
+  const sent = [];
+  await processQueue(db, { transport: { async sendMail(m) { sent.push(m); } }, site: "https://cabc.test" });
+  assert.equal(sent.length, 1, "no email once they are no longer the partner");
+  assert.equal(sent[0].to, "bob@example.test");
+  assert.equal(sent[0].replyTo, "ann@example.test");
+  assert.equal(sent[0].subject, "QA Ann added you to a convention card");
+  assert.match(sent[0].text, new RegExp(`https://cabc\\.test/#cards/${card.id}\n`));
+  assert.match(sent[0].text, /#email-opt-out\//);
 });

@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { HttpError, transaction, wildcardType } from "./db.mjs";
+import { queueCardShared } from "./notifications.mjs";
 
-// Convention cards. Every signed-in member can read every card; the owner and the editors (usually the partner) can change one;
-// only the owner or an administrator deletes a card or changes who edits it. A save names the version it started from,
+// Convention cards. Every signed-in member can read every card; the owner and the partner (stored as its editor) can change one;
+// only the owner or an administrator deletes it. The partner is chosen when the card is made and never changes. A save names the version it started from,
 // and a stale save is answered with 409 and the card as it is now, so the editor can merge.
 export const MAX_CARD_BYTES = 262_144;
 const MAX_BODY = 300_000;
@@ -63,7 +64,7 @@ export function createCardHandler({ db, authenticate }) {
     return label.slice(0, 80);
   };
   const people = (ids, ownerId) => {
-    if (ids === undefined) return undefined;
+    if (ids === undefined) return [];
     if (!Array.isArray(ids) || ids.length > MAX_EDITORS || ids.some(v => !Number.isSafeInteger(v))) throw new HttpError(400, "Invalid list of editors.");
     const unique = [...new Set(ids)].filter(v => v !== ownerId);
     if (unique.length > 1) throw new HttpError(400, "A card is played with a single partner. Duplicate the card for another partner.");
@@ -79,7 +80,7 @@ export function createCardHandler({ db, authenticate }) {
   };
   return async function handle(req, res, url, reply) {
     const route = url.pathname;
-    const match = /^\/api\/convention-cards\/(\d+)(\/editors)?$/.exec(route);
+    const match = /^\/api\/convention-cards\/(\d+)$/.exec(route);
     const id = match ? Number(match[1]) : null;
     const user = authenticate(req);
     // A guest can play a card with a member but cannot create cards or read other pairs' cards.
@@ -94,7 +95,7 @@ export function createCardHandler({ db, authenticate }) {
       const cards = rows.map(r => present(row(r.id), user, false));
       return reply(200, { cards: guest ? cards.filter(card => card.role === "editor") : cards });
     }
-    if (req.method === "GET" && match && !match[2]) {
+    if (req.method === "GET" && match) {
       const card = row(id);
       if (!card) throw new HttpError(404, "Convention card not found.");
       if (guest && roleOf(card, user) !== "editor") throw new HttpError(404, "Convention card not found.");
@@ -105,7 +106,8 @@ export function createCardHandler({ db, authenticate }) {
       if (guest) throw new HttpError(403, "Guests cannot create convention cards.");
       const created = transaction(db, () => {
         const actor = authenticate(req);
-        const editors = people(body.editorIds, actor.id) ?? [];
+        const editors = people(body.editorIds, actor.id);
+        if (!editors.length) throw new HttpError(400, "Choose the partner who plays this card.");
         const name = nameFor(actor.id, editors);
         let description = "", data = null;
         if (body.copyFrom !== undefined) {
@@ -126,27 +128,12 @@ export function createCardHandler({ db, authenticate }) {
         const cardId = Number(result.lastInsertRowid);
         setEditors(cardId, editors);
         log(actor, "created", { id: cardId, name }, { editors });
+        for (const partnerId of editors) queueCardShared(db, { card: { id: cardId, name }, partnerId, actor, copied: body.copyFrom !== undefined });
         return cardId;
       });
       return reply(201, { card: present(row(created), user, true) });
     }
     if (!match) throw new HttpError(404, "Not found.");
-    if (req.method === "PUT" && match[2]) {
-      const body = await readJson(req);
-      const result = transaction(db, () => {
-        const actor = authenticate(req);
-        const card = row(id);
-        if (!card) throw new HttpError(404, "Convention card not found.");
-        if (!["owner", "admin"].includes(roleOf(card, actor))) throw new HttpError(403, "Only the owner or an administrator can change who edits this card.");
-        const editors = people(body.editorIds, card.owner_id);
-        if (!editors) throw new HttpError(400, "Invalid list of editors.");
-        setEditors(id, editors);
-        db.prepare("UPDATE convention_cards SET name=? WHERE id=?").run(nameFor(card.owner_id, editors), id);
-        log(actor, "shared", card, { editors });
-        return row(id);
-      });
-      return reply(200, { card: present(result, user, false) });
-    }
     if (req.method === "PUT") {
       const body = await readJson(req);
       if (!Number.isSafeInteger(body.version)) throw new HttpError(400, "Reload the card and try again.");
@@ -168,7 +155,7 @@ export function createCardHandler({ db, authenticate }) {
       }
       return reply(200, { card: present(outcome.saved, user, true) });
     }
-    if (req.method === "DELETE" && !match[2]) {
+    if (req.method === "DELETE") {
       await readJson(req);
       transaction(db, () => {
         const actor = authenticate(req);

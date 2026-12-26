@@ -916,7 +916,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
         await handleSlides(req, res, url, reply);
         return;
       }
-      if (route === "/api/convention-cards" || route === "/api/convention-cards/partners" || /^\/api\/convention-cards\/\d+(\/editors)?$/.test(route)) {
+      if (route === "/api/convention-cards" || route === "/api/convention-cards/partners" || /^\/api\/convention-cards\/\d+$/.test(route)) {
         await handleCards(req, res, url, reply);
         return;
       }

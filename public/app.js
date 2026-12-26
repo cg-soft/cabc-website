@@ -1,9 +1,11 @@
 (() => {
-  const FRONTEND_VERSION = "1.0.1+b4f3e5055cba";
-  const EXPECTED_BACKEND_VERSION = "1.0.1+b4cd9670691d";
+  const FRONTEND_VERSION = "1.0.1+4d6e7c4de98a";
+  const EXPECTED_BACKEND_VERSION = "1.0.1+ee8e1252bd3c";
   // Newest first; dates describe source updates, not an installation's upload date.
   // Add a concise entry here when releasing a user-visible website change.
   const WEBSITE_CHANGES = [
+    ["2026-12-26", "Convention cards are simpler: Edit is now a button beside Print, Export and Import."],
+    ["2026-12-26", "Convention cards now need a partner, fixed per card, who gets an email about the new card."],
     ["2026-12-25", "Choose in Profile which view you start on; the club logo and slideshow Exit go there too."],
     ["2026-12-24", "A simpler dance card: “Your registration” replaces “Your partnership” and its extra note."],
     ["2026-12-24", "Everyone signed in can now watch the slideshow from the View menu."],
@@ -243,7 +245,7 @@
     if (screen.startsWith("email-opt-out/")) renderEmailOptOut(screen.slice("email-opt-out/".length));
     else if (screen === "email-opted-out") {
       document.title = "Email preferences | Chinese American Bridge Club";
-      app.innerHTML = header(button("Home", "home", "quiet")) + '<main class="simple-page"><h1>Email notifications stopped</h1><p>You will no longer receive registration and cancellation emails. Your game registrations have not changed.</p><p>Sign in and open Email notifications to turn them back on.</p>' + button("Sign in", "login", "primary") + '</main>';
+      app.innerHTML = header(button("Home", "home", "quiet")) + '<main class="simple-page"><h1>Email notifications stopped</h1><p>You will no longer receive registration, cancellation or convention card emails. Your game registrations have not changed.</p><p>Sign in and open Email notifications to turn them back on.</p>' + button("Sign in", "login", "primary") + '</main>';
     }
     else if (screen === "login" && state.user) { openView(startView()); return; }
     else if (screen === "home") renderHome();
@@ -458,7 +460,7 @@ San Francisco, CA 94132
     document.title = "Stop email notifications | Chinese American Bridge Club";
     const valid = /^[a-f0-9]{64}$/.test(token);
     app.innerHTML = header(button("Home", "home", "quiet")) + `<main class="simple-page"><h1>Stop email notifications?</h1>
-      ${valid ? `<p>This stops registration and cancellation emails for the account associated with this link. It does not change any game registrations.</p>
+      ${valid ? `<p>This stops registration, cancellation and convention card emails for the account associated with this link. It does not change any game registrations.</p>
       <form id="email-opt-out-form" data-token="${token}"><p class="form-error" role="alert"></p><button type="submit" class="primary">Stop emails</button></form><p>You can turn emails back on in Email notifications after signing in.</p>`
       : '<p>This email link is invalid. Sign in to change Email notifications instead.</p>'}</main>`;
   }
