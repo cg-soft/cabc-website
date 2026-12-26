@@ -94,6 +94,7 @@ test("ordinary Safari/desktop launches keep the public home and install help", (
 test("offline notice follows initial state, reconnect and another disconnect", () => {
   const model = helperModel({ apple: true, online: false });
   assert.equal(model.notice.hidden, false);
+  assert.match(model.notice.textContent, /offline/);
   assert.equal(model.classes.has("is-offline"), true);
   model.window.navigator.onLine = true; model.handlers.online();
   assert.equal(model.notice.hidden, true);

@@ -16,6 +16,19 @@ Production layout (Dathorn): application code in `~/src/cabc-minimal`, public fi
 
 Never upload or overwrite the database, `config.js` routing, `.htaccess`, symlinks or `node_modules`. Do not run the app from a public directory. `app.cjs` refuses preview mode and fictional preview data. Startup checks the schema and never migrates.
 
+### One address (www redirect)
+
+The web server serves the public files itself, so the `www.` redirect belongs in the public directory's `.htaccess`, not in the app. Add it once, above the block marked CloudLinux Passenger, after saving a copy of the file. Edit the file in place; never replace it.
+
+```apache
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]
+</IfModule>
+```
+
 Check the runtime once:
 
 ```bash

@@ -10,7 +10,10 @@
   const updateConnection = () => {
     const offline = window.navigator.onLine === false;
     document.documentElement.classList.toggle("is-offline", offline);
-    document.querySelector("#network-notice").hidden = !offline;
+    const notice = document.querySelector("#network-notice");
+    // Filled only while offline, so search engines never pick it up as page text.
+    notice.textContent = offline ? "You’re offline. Connect to the internet to load or change the calendar." : "";
+    notice.hidden = !offline;
   };
   window.addEventListener("online", updateConnection);
   window.addEventListener("offline", updateConnection);
