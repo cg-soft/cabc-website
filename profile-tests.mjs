@@ -7,6 +7,7 @@ import { openDatabase, addMember, HttpError } from "./db.mjs";
 import { cleanPhone, cleanAddress, rosterRows } from "./profile.mjs";
 import { reviewMemberMerge, applyMemberMerge, describeMemberMerge } from "./merge-member.mjs";
 import { startServer, baseUrl, cleanup } from "./test-helpers.mjs";
+import { rosterMatches } from "./public/roster.mjs";
 
 const password = "Profile-fixture-password-2026";
 async function fixture(t) {
@@ -170,8 +171,26 @@ test("the roster page has a search box that filters on the page and in print", (
   assert.match(roster, /data-roster-search/);
   assert.match(source, /document\.addEventListener\("input", event => \{\s*if \(event\.target\.matches\("input\[data-roster-search\]"\)\) rosterScreen\?\.draw\(\)/);
   assert.match(roster, /No people match that search\./);
-  const draw = roster.slice(roster.indexOf("function draw()"), roster.indexOf("async function load()"));
-  for (const field of ["member.name", "member.email", "member.address", "member.homePhone", "member.workPhone", "member.cellPhone"]) assert.ok(draw.includes(field), field);
+});
+
+test("roster search ignores phone punctuation without matching digits from other text", () => {
+  const people = [
+    { name: "Kim Yee", email: "kyee888@example.test", address: "12 Elm St", homePhone: "(415) 555-0101" },
+    { name: "Lee Park", email: "lee@example.test", address: "9 Oak St", cellPhone: "(510) 888-0102" },
+    { name: "Ana Diaz", email: "ana@example.test", address: "7888 Pine St", workPhone: "415-555-8880 x123" }
+  ];
+  const found = search => people.filter(person => rosterMatches(person, search)).map(person => person.name);
+  assert.deepEqual(found("kyee888@example.test"), ["Kim Yee"]);
+  assert.deepEqual(found(" KYEE888@Example.test "), ["Kim Yee"]);
+  assert.deepEqual(found("kyee888"), ["Kim Yee"]);
+  assert.deepEqual(found("7888 pine"), ["Ana Diaz"]);
+  assert.deepEqual(found("ana"), ["Ana Diaz"]);
+  assert.deepEqual(found("510888"), ["Lee Park"]);
+  assert.deepEqual(found("510.888.0102"), ["Lee Park"]);
+  assert.deepEqual(found("(510) 888"), ["Lee Park"]);
+  assert.deepEqual(found("4155558880 ext 123"), ["Ana Diaz"]);
+  assert.deepEqual(found("888"), ["Kim Yee", "Lee Park", "Ana Diaz"]);
+  assert.equal(found("").length, 3);
 });
 
 test("the roster page marks guests and can exclude them", () => {

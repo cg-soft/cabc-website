@@ -1,5 +1,15 @@
 // The Roster page: search, member list, contact card and the actions on that card.
 // Loaded by app.js the first time someone opens the Roster. The page gives it what it needs through `host`.
+
+// Whether a person matches the search. Punctuation in phone numbers is ignored only when the search itself looks like
+// a phone number, so the digits in an email or street address don't bring up unrelated phone numbers.
+export function rosterMatches(member, search) {
+  const query = search.trim().toLowerCase();
+  const phones = [member.homePhone, member.workPhone, member.cellPhone].map(value => String(value || "").toLowerCase());
+  if (!query || [member.name, member.email, member.address, ...phones].some(value => String(value || "").toLowerCase().includes(query))) return true;
+  const digits = query.replace(/\D/g, "");
+  return digits.length >= 3 && /^[0-9 ().+-]+(?:(?:x|ext\.?) ?[0-9]*)?$/.test(query) && phones.some(value => value.replace(/\D/g, "").includes(digits));
+}
 export function createRoster(host) {
   const { state, app, api, esc, button, header, viewControl, sessionIdentity, isPhone, loadViewWildcards } = host;
   const phoneLine = (label, value) => value ? `<div><span class="roster-label">${label}</span> ${esc(value)}</div>` : "";
@@ -17,13 +27,9 @@ export function createRoster(host) {
     const result = state.roster, container = document.querySelector("#roster-content");
     if (!result || !container) return;
     const query = (document.querySelector("input[data-roster-search]")?.value || "").trim().toLowerCase();
-    const digits = query.replace(/\D/g, "");
-    const matches = member => !query || [member.name, member.email, member.address, member.homePhone, member.workPhone, member.cellPhone]
-      .some(value => String(value || "").toLowerCase().includes(query)) ||
-      (digits.length >= 3 && [member.homePhone, member.workPhone, member.cellPhone].some(value => String(value || "").replace(/\D/g, "").includes(digits)));
     const noGuests = document.querySelector("input[data-roster-no-guests]")?.checked;
     const pool = noGuests ? result.members.filter(member => !member.guest) : result.members;
-    const members = pool.filter(matches);
+    const members = pool.filter(member => rosterMatches(member, query));
     const printed = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/Los_Angeles" }).format(new Date(result.generatedAt));
       container.innerHTML = `<p class="roster-count">${query ? `${members.length} of ${pool.length}` : pool.length} ${pool.length === 1 && !query ? "person" : "people"}${query ? ` matching “${esc(query)}”` : ""}</p>${members.length ? "" : '<p class="empty-copy">No people match that search.</p>'}
         ${members.length ? `<table class="roster-table"><thead><tr><th scope="col">Name</th><th scope="col" class="roster-more">Phone</th><th scope="col" class="roster-more">Mailing address</th></tr></thead><tbody>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, addMember } from "./db.mjs";
@@ -127,4 +127,30 @@ test("guest accounts", async t => {
       assert.equal((await call("GET", `/guest-invite?token=${tokenFor("v0@example.test")}`)).status >= 400, true);
     });
   } finally { await cleanup({ server, db, directory }); }
+});
+
+test("adding a member with an email in use names the account and what to do instead", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "cabc-guests-"));
+  const db = openDatabase(path.join(directory, "club.sqlite"), true);
+  try {
+    const password = "Fictional-guests-tests-12345", email = "kim888@example.test";
+    const add = (name, address) => addMember(db, { name, email: address, password });
+    const refused = message => assert.throws(() => add("New Person", email.toUpperCase()), error => error.status === 409 && message.test(error.message));
+    const ann = add("QA Ann", "ann@example.test");
+    // Only an exact match of the email field counts: not names, other contact details or similar addresses.
+    add(email, "a" + email); add("QA Near", email + ".au");
+    db.prepare("UPDATE members SET address=?,phone_home='415-888-8888' WHERE id=?").run(email, ann);
+    const kim = add("Kim Yee", email);
+    refused(/belongs to Kim Yee, who already has a member account\.$/);
+    db.prepare("UPDATE members SET active=0 WHERE id=?").run(kim);
+    refused(/belongs to Kim Yee, whose account is inactive\. .*Reactivate as guest\.$/);
+    db.prepare("UPDATE members SET active=1 WHERE id=?").run(kim);
+    db.prepare("INSERT INTO guest_accounts(member_id,invited_by,created_at) VALUES(?,?,'2026-10-01')").run(kim, ann);
+    refused(/belongs to Kim Yee, a guest invited by QA Ann who has not registered yet\. Resend the invitation/);
+    db.prepare("UPDATE guest_accounts SET activated_at='2026-10-02' WHERE member_id=?").run(kim);
+    refused(/belongs to Kim Yee, a registered guest\. Use Make guest a member\.$/);
+    db.prepare("DELETE FROM guest_accounts").run();
+    db.prepare("UPDATE members SET name='-Guest-',active=0 WHERE id=?").run(kim);
+    refused(/belongs to the -Guest- placeholder\.$/);
+  } finally { db.close(); rmSync(directory, { recursive: true, force: true }); }
 });

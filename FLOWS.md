@@ -206,7 +206,8 @@ list. Lists are grouped by year.
 
 - Lists active members and registered guests, tagged, with **Exclude guests**.
   Administrators can include inactive people. Placeholders are left out.
-- Search covers name, email, phone and address.
+- Search covers name, email, phone and address. Phone punctuation is ignored
+  when the search looks like a phone number.
 - A contact card has email and phone links, the number of open dates in common
   and **Find dates together**. Administrators also get Act for this member and
   Edit details.
@@ -245,6 +246,8 @@ list. Lists are grouped by year.
 Administrators only.
 
 - **Add member** with a password of at least 12 characters, shared privately.
+  If the email is already in use, the message names the account, says whether
+  it is inactive or a guest, and what to do instead.
 - **Deactivate:** review the impact and confirm. The person is signed out and
   their entries from today onward are cancelled; history is kept. The last
   administrator cannot be deactivated.

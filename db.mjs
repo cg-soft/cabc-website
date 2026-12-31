@@ -112,11 +112,24 @@ export function validateMember(body) {
   if (password.length < 12 || password.length > 128) throw new HttpError(400, "Use a password of 12 to 128 characters.");
   return { name, email, password };
 }
+// Why an email address cannot be used for a new account, naming its holder and what to do instead (null when it is free).
+// Administrators only: inactive people and unregistered guests hold their address but are not on the normal roster.
+function emailTaken(db, email) {
+  const row = db.prepare(`SELECT m.name,m.active,g.member_id IS NOT NULL AS guest,g.activated_at,i.name AS inviter FROM members m
+    LEFT JOIN guest_accounts g ON g.member_id=m.id LEFT JOIN members i ON i.id=g.invited_by WHERE m.email=?`).get(email);
+  if (!row) return null;
+  if (wildcardType(row.name)) return `That email address belongs to the ${row.name} placeholder.`;
+  if (row.active !== 1) return `That email address belongs to ${row.name}, whose account is inactive. If they have no other account, use Reactivate as guest.`;
+  if (row.guest && !row.activated_at) return `That email address belongs to ${row.name}, a guest invited by ${row.inviter} who has not registered yet. Resend the invitation from Invite a guest, then use Make guest a member once they register.`;
+  if (row.guest) return `That email address belongs to ${row.name}, a registered guest. Use Make guest a member.`;
+  return `That email address belongs to ${row.name}, who already has a member account.`;
+}
 export function addMember(db, input, role = "member") {
   const { name, email, password } = validateMember(input);
   if (wildcardType(name) === "director" && db.prepare("SELECT id FROM members WHERE name=?").get(name))
     throw new HttpError(409, "The -Director- placeholder already exists.");
-  if (db.prepare("SELECT id FROM members WHERE email=?").get(email)) throw new HttpError(409, "That email address already has an account.");
+  const taken = emailTaken(db, email);
+  if (taken) throw new HttpError(409, taken);
   const result = db.prepare("INSERT INTO members(name,email,password,role) VALUES(?,?,?,?)")
     .run(name, email, passwordHash(password), role);
   return Number(result.lastInsertRowid);
