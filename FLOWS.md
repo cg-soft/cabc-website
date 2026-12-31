@@ -254,7 +254,10 @@ Administrators only.
 - **Administrator access:** promotion takes effect at once; demotion signs the
   person out. You cannot remove your own access or the last administrator, and
   guests, inactive accounts and placeholders cannot be promoted.
-- **Make guest a member** (registered guests).
+- **Make guest a member.** A guest who has not registered is emailed a new
+  seven-day link to finish registering; the old link stops working. Until then
+  Invite a guest shows them to administrators, who can resend it. Resetting
+  their password cancels the link.
 - **Reactivate as guest** (deactivated accounts): the old password stops working
   and an invitation is emailed.
 

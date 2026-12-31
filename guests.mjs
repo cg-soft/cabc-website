@@ -6,7 +6,8 @@ import { validateContact, saveContact, auditRole } from "./profile.mjs";
 
 // Guest accounts. A guest is invited by a member with an email address and plays as that member's partner on the dates they
 // are invited to. A guest sees only those dates, can cancel them, can edit a convention card they partner, and can be made a
-// member by an administrator (which simply removes the guest_accounts row).
+// member by an administrator (which removes the guest_accounts row). A guest promoted before registering is emailed a new
+// link; an unused invitation for a person with no guest_accounts row means that member has not finished registering.
 export const INVITE_DAYS = 7;
 export const DAILY_INVITES = 10;
 export const MAX_DATES = 20;
@@ -25,9 +26,9 @@ function newInvite(db, memberId, invitedBy, now) {
   return token;
 }
 // The email goes through the same queue as other notices. Its payload holds the link only until the message is sent.
-function queueInviteMail(db, guest, inviter, token, now) {
+function queueInviteMail(db, guest, inviter, token, now, member = false) {
   const inviterEmail = db.prepare("SELECT email FROM members WHERE id=?").get(inviter.id)?.email || null;
-  const payload = { kind: "guest-invite", memberName: guest.name, inviterName: inviter.name, actorEmail: inviterEmail, token, days: INVITE_DAYS };
+  const payload = { kind: "guest-invite", memberName: guest.name, inviterName: inviter.name, actorEmail: inviterEmail, token, days: INVITE_DAYS, ...(member ? { member: true } : {}) };
   db.prepare("INSERT INTO notification_outbox(id,event_id,member_id,email,payload_json,created_at,next_attempt) VALUES(?,?,?,?,?,?,?)")
     .run(randomBytes(16).toString("hex"), randomBytes(16).toString("hex"), guest.id, guest.email, JSON.stringify(payload), now, now);
 }
@@ -93,22 +94,30 @@ export function inviteGuest(db, { actor, body, today, guestsAllowed, now = Date.
 
 export function resendInvite(db, { actor, guestId, now = Date.now() }) {
   return transaction(db, () => {
-    const row = db.prepare("SELECT m.id,m.name,m.email,m.active,g.invited_by,g.activated_at FROM guest_accounts g JOIN members m ON m.id=g.member_id WHERE g.member_id=?").get(guestId);
-    if (!row || (row.invited_by !== actor.id && actor.role !== "admin")) throw new HttpError(404, "Guest not found.");
+    let row = db.prepare("SELECT m.id,m.name,m.email,m.active,g.invited_by,g.activated_at FROM guest_accounts g JOIN members m ON m.id=g.member_id WHERE g.member_id=?").get(guestId);
+    const member = !row && actor.role === "admin";
+    if (member) row = unfinishedMembers(db).find(m => m.id === guestId);
+    if (!row || (!member && row.invited_by !== actor.id && actor.role !== "admin")) throw new HttpError(404, "Guest not found.");
     if (row.activated_at) throw new HttpError(409, "This guest has already registered.");
     if (row.active !== 1) throw new HttpError(409, "That guest account is inactive.");
-    queueInviteMail(db, row, actor, newInvite(db, row.id, actor.id, now), now);
+    queueInviteMail(db, row, actor, newInvite(db, row.id, actor.id, now), now, member);
     return { ok: true };
   });
 }
+
+// Members promoted before they registered, whose link (current or expired) is still unused.
+const unfinishedMembers = db => db.prepare(`SELECT m.id,m.name,m.email,m.active FROM members m WHERE m.active=1
+  AND NOT EXISTS(SELECT 1 FROM guest_accounts g WHERE g.member_id=m.id)
+  AND EXISTS(SELECT 1 FROM guest_invites i WHERE i.member_id=m.id AND i.used_at IS NULL) ORDER BY m.name COLLATE NOCASE`).all().map(m => ({ ...m }));
 
 export function listGuests(db, actor, today) {
   const all = actor.role === "admin";
   const rows = db.prepare(`SELECT m.id,m.name,m.email,m.active,g.activated_at,g.invited_by,i.name AS inviter FROM guest_accounts g JOIN members m ON m.id=g.member_id JOIN members i ON i.id=g.invited_by
     ${all ? "" : "WHERE g.invited_by=?"} ORDER BY m.active DESC,m.name COLLATE NOCASE`).all(...(all ? [] : [actor.id]));
   const dates = db.prepare(`SELECT g.id AS gameId,g.date,g.time FROM entries e JOIN games g ON g.id=e.game_id WHERE e.member_id=? AND g.date>=? ${all ? "" : "AND e.partner_id=?"} ORDER BY g.date,g.time`);
-  return rows.map(row => ({ id: row.id, name: row.name, email: row.email, active: row.active === 1, pending: !row.activated_at, inviter: row.inviter, mine: row.invited_by === actor.id,
-    dates: dates.all(row.id, today, ...(all ? [] : [actor.id])).map(d => ({ ...d })) }));
+  const members = all ? unfinishedMembers(db).map(m => ({ ...m, member: true, activated_at: null, invited_by: actor.id, inviter: "" })) : [];
+  return [...rows, ...members].map(row => ({ id: row.id, name: row.name, email: row.email, active: row.active === 1, pending: !row.activated_at, inviter: row.inviter, mine: row.invited_by === actor.id,
+    ...(row.member ? { member: true } : {}), dates: dates.all(row.id, today, ...(all ? [] : [actor.id])).map(d => ({ ...d })) }));
 }
 
 // What a guest may see: the upcoming dates they are paired on, the partner, and nothing about anyone else.
@@ -122,12 +131,12 @@ export function guestDates(db, memberId, today) {
 // The registration page behind the emailed link.
 function liveInvite(db, token, now) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw new HttpError(410, "This invitation link is not valid. Ask the member who invited you to send a new one.");
-  const row = db.prepare(`SELECT i.token_hash,m.id,m.name,m.email FROM guest_invites i JOIN guest_accounts g ON g.member_id=i.member_id JOIN members m ON m.id=i.member_id
+  const row = db.prepare(`SELECT i.token_hash,m.id,m.name,m.email,g.member_id IS NULL AS member FROM guest_invites i JOIN members m ON m.id=i.member_id LEFT JOIN guest_accounts g ON g.member_id=i.member_id
     WHERE i.token_hash=? AND i.used_at IS NULL AND i.expires_at>? AND g.activated_at IS NULL AND m.active=1`).get(hashToken(token), now);
   if (!row) throw new HttpError(410, "This invitation link has expired or was already used. Ask the member who invited you to send a new one.");
   return row;
 }
-export const inviteInfo = (db, token, now = Date.now()) => { const row = liveInvite(db, token, now); return { name: row.name, email: row.email }; };
+export const inviteInfo = (db, token, now = Date.now()) => { const row = liveInvite(db, token, now); return { name: row.name, email: row.email, ...(row.member ? { member: true } : {}) }; };
 
 export function acceptInvite(db, body, now = Date.now()) {
   const password = typeof body.password === "string" ? body.password : "";
@@ -147,21 +156,23 @@ export function acceptInvite(db, body, now = Date.now()) {
   });
 }
 
-export function promoteGuest(db, actor, guestId) {
+export function promoteGuest(db, actor, guestId, now = Date.now()) {
   return transaction(db, () => {
-    const row = db.prepare("SELECT m.id,m.name,m.active,g.activated_at FROM guest_accounts g JOIN members m ON m.id=g.member_id WHERE g.member_id=?").get(guestId);
+    const row = db.prepare("SELECT m.id,m.name,m.email,m.active,g.activated_at FROM guest_accounts g JOIN members m ON m.id=g.member_id WHERE g.member_id=?").get(guestId);
     if (!row) throw new HttpError(404, "Guest not found.");
     if (row.active !== 1) throw new HttpError(409, "This account is inactive.");
-    if (!row.activated_at) throw new HttpError(409, "This guest has not registered yet. Promote them after they have chosen a password.");
     db.prepare("DELETE FROM guest_accounts WHERE member_id=?").run(guestId);
     auditRole(db, actor, row, "made member");
-    return { ok: true, name: row.name };
+    // Not registered yet: a new link replaces the guest one so they can still choose a password.
+    const pending = !row.activated_at;
+    if (pending) queueInviteMail(db, row, actor, newInvite(db, row.id, actor.id, now), now, true);
+    return { ok: true, name: row.name, pending };
   });
 }
 
 // Brings a deactivated person back as a guest, never straight to full membership: they keep no administrator
-// access, their old password stops working, and they get an invitation email to choose a new one. After they
-// register, an administrator can use Make guest a member. Past games stay; the cancelled future ones do not return.
+// access, their old password stops working, and they get an invitation email to choose a new one. An
+// administrator can then use Make guest a member. Past games stay; the cancelled future ones do not return.
 export function reactivateAsGuest(db, actor, memberId, now = Date.now()) {
   return transaction(db, () => {
     const row = db.prepare("SELECT id,name,email,active FROM members WHERE id=?").get(memberId);

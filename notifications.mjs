@@ -79,6 +79,12 @@ export function mailConfiguration(env = process.env) {
 }
 function renderInvite(payload, site) {
   const link = `${site}/#welcome/${payload.token}`;
+  if (payload.member) return {
+    from: MAIL_FROM,
+    ...replyTo(payload.actorEmail),
+    subject: "Finish your Chinese American Bridge Club registration",
+    text: `Hello ${payload.memberName},\n\n${payload.inviterName} has made you a member of the Chinese American Bridge Club. Use the link below to choose a password and finish your registration. It replaces any earlier link, works once and expires in ${payload.days} days.\n\n${link}\n\nReplies go to ${payload.inviterName}.\n`
+  };
   return {
     from: MAIL_FROM,
     ...(/^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(payload.actorEmail || "") ? { replyTo: payload.actorEmail } : {}),
@@ -181,7 +187,7 @@ export async function processQueue(db, { transport, batch = 5, site = "https://c
         continue;
       }
       if (payload.kind === "guest-invite") {
-        const live = db.prepare(`SELECT 1 FROM guest_invites i JOIN guest_accounts g ON g.member_id=i.member_id JOIN members m ON m.id=i.member_id
+        const live = db.prepare(`SELECT 1 FROM guest_invites i JOIN members m ON m.id=i.member_id LEFT JOIN guest_accounts g ON g.member_id=i.member_id
           WHERE i.token_hash=? AND i.used_at IS NULL AND i.expires_at>? AND g.activated_at IS NULL AND m.active=1 AND m.email=?`).get(hashToken(payload.token || ""), now(), row.email);
         if (!live) {
           db.prepare("UPDATE notification_outbox SET state='skipped',locked_until=NULL,payload_json=?,last_error='Invitation already used, replaced or expired.' WHERE id=?").run(JSON.stringify({ ...payload, token: null }), row.id);

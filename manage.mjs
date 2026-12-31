@@ -140,6 +140,7 @@ try {
               throw new Error("Account is inactive. Password reset will not reactivate it.");
             db.prepare("UPDATE members SET password=? WHERE id=?").run(passwordHash(password), member.id);
             db.prepare("DELETE FROM sessions WHERE member_id=?").run(member.id);
+            db.prepare("DELETE FROM guest_invites WHERE member_id=? AND used_at IS NULL").run(member.id);
           });
         }
         console.log(`Generated password (store securely; it will not be shown again): ${password}`);

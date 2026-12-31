@@ -108,6 +108,26 @@ test("guest accounts", async t => {
       assert.equal(db.prepare("SELECT count(*) AS n FROM guest_accounts WHERE member_id=?").get(guestId).n, 0);
       assert.equal((await call("GET", "/roster", await login("gus@example.test", "Another-fictional-pw-1"))).status, 200);
     });
+    await t.test("a guest promoted before registering is emailed a link to finish", async () => {
+      const made = await call("POST", "/guests", annT, { name: "Uma Unregistered", email: "uma@example.test" });
+      const id = made.body.guest.id, first = tokenFor("uma@example.test");
+      const r = await call("POST", `/guests/${id}/promote`, admin, { confirm: true });
+      assert.deepEqual([r.status, r.body.pending], [200, true]);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM guest_accounts WHERE member_id=?").get(id).n, 0);
+      const link = tokenFor("uma@example.test");
+      assert.notEqual(link, first);
+      assert.equal((await call("GET", `/guest-invite?token=${first}`)).status, 410, "the guest link stops working");
+      assert.equal((await call("GET", `/guest-invite?token=${link}`)).body.member, true);
+      const listed = async token => (await call("GET", "/guests", token)).body.guests.find(g => g.id === id);
+      assert.equal((await listed(admin)).member, true);
+      assert.equal(await listed(annT), undefined);
+      assert.equal((await call("POST", `/guests/${id}/resend`, annT, {})).status, 404);
+      assert.equal((await call("POST", `/guests/${id}/resend`, admin, {})).status, 200);
+      const done = await call("POST", "/guest-invite", null, { token: tokenFor("uma@example.test"), name: "Uma Unregistered", password: "Another-fictional-pw-2" });
+      assert.equal(done.status, 200);
+      assert.equal((await call("GET", "/roster", await login("uma@example.test", "Another-fictional-pw-2"))).status, 200);
+      assert.equal(await listed(admin), undefined);
+    });
     await t.test("a date held by the Guest placeholder is taken over by the named guest", async () => {
       const wild = db.prepare("SELECT id FROM members WHERE name='-Guest-'").get().id, standby = addMember(db, { name: "-Standby-", email: "standby@example.test", password });
       db.prepare("INSERT INTO entries(game_id,member_id,partner_id) VALUES(4,?,?)").run(bob, wild);
@@ -146,7 +166,7 @@ test("adding a member with an email in use names the account and what to do inst
     refused(/belongs to Kim Yee, whose account is inactive\. .*Reactivate as guest\.$/);
     db.prepare("UPDATE members SET active=1 WHERE id=?").run(kim);
     db.prepare("INSERT INTO guest_accounts(member_id,invited_by,created_at) VALUES(?,?,'2026-10-01')").run(kim, ann);
-    refused(/belongs to Kim Yee, a guest invited by QA Ann who has not registered yet\. Resend the invitation/);
+    refused(/belongs to Kim Yee, a guest invited by QA Ann who has not registered yet\. Use Make guest a member, or resend/);
     db.prepare("UPDATE guest_accounts SET activated_at='2026-10-02' WHERE member_id=?").run(kim);
     refused(/belongs to Kim Yee, a registered guest\. Use Make guest a member\.$/);
     db.prepare("DELETE FROM guest_accounts").run();

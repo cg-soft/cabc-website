@@ -448,6 +448,7 @@ export function createApp({ db = openDatabase(), preview = false, previewToday,
           throw new HttpError(409, "This member changed. Close the form and select the member again.");
         db.prepare("UPDATE members SET password=? WHERE id=?").run(replacement, id);
         db.prepare("DELETE FROM sessions WHERE member_id=?").run(id); revokeFeed(id);
+        db.prepare("DELETE FROM guest_invites WHERE member_id=? AND used_at IS NULL").run(id);
         auditProfile(db, actor, { id, name: current.name }, "password-reset");
       });
       passwordAttempts.delete(user.id);

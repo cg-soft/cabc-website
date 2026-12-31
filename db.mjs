@@ -120,7 +120,7 @@ function emailTaken(db, email) {
   if (!row) return null;
   if (wildcardType(row.name)) return `That email address belongs to the ${row.name} placeholder.`;
   if (row.active !== 1) return `That email address belongs to ${row.name}, whose account is inactive. If they have no other account, use Reactivate as guest.`;
-  if (row.guest && !row.activated_at) return `That email address belongs to ${row.name}, a guest invited by ${row.inviter} who has not registered yet. Resend the invitation from Invite a guest, then use Make guest a member once they register.`;
+  if (row.guest && !row.activated_at) return `That email address belongs to ${row.name}, a guest invited by ${row.inviter} who has not registered yet. Use Make guest a member, or resend the invitation from Invite a guest.`;
   if (row.guest) return `That email address belongs to ${row.name}, a registered guest. Use Make guest a member.`;
   return `That email address belongs to ${row.name}, who already has a member account.`;
 }

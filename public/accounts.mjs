@@ -9,7 +9,7 @@ export function createAccounts(host) {
       <section class="profile-section"><h2>Add a member</h2><p class="small-note">Create an account for a new member, then share the sign-in details privately.</p>${button("Add member", "add-member", "primary")}</section>
       <section class="profile-section"><h2>Deactivate a member</h2><p class="small-note">Block sign-in and remove future schedules. Past game records are kept.</p>${button("Deactivate member", "deactivate-member", "primary")}</section>
       <section class="profile-section"><h2>Administrator access</h2><p class="small-note">Make a member an administrator, or remove that access. You cannot remove your own, and the last administrator always stays.</p>${button("Change administrator access", "change-role", "primary")}</section>
-      <section class="profile-section"><h2>Guests</h2><p class="small-note">Members invite guests from Invite a guest. Make a registered guest a full member here.</p>${button("Make guest a member", "make-member", "primary")}</section>
+      <section class="profile-section"><h2>Guests</h2><p class="small-note">Members invite guests from Invite a guest. Make a guest a full member here.</p>${button("Make guest a member", "make-member", "primary")}</section>
       <section class="profile-section"><h2>Reactivate</h2><p class="small-note">Bring a deactivated person back as a guest. They get an email to choose a new password; then make them a member above.</p>${button("Reactivate as guest", "reactivate-guest", "primary")}</section></main>`;
     void loadViewWildcards();
   }
@@ -46,9 +46,9 @@ export function createAccounts(host) {
     const result = await api("/members/manage");
     if (state.user?.id !== userId) return;
     const guests = result.members.filter(member => member.active && member.role === "guest");
-    openDialog("Make guest a member", guests.length ? `<p>Select a registered guest. A guest who has not yet registered cannot be made a member.</p>
+    openDialog("Make guest a member", guests.length ? `<p>Select a guest. One who has not registered yet is emailed a new link to finish registering.</p>
       <form id="guest-select-form"><label>Guest<select name="memberId" aria-label="Guest" required><option value="">Choose a guest</option>${guests.map(member =>
-        `<option value="${member.id}" ${member.pending ? "disabled" : ""}>${esc(member.name)} · ${esc(member.email)}${member.pending ? " (not registered yet)" : ""}</option>`).join("")}</select></label>
+        `<option value="${member.id}"${member.pending ? " data-pending" : ""}>${esc(member.name)} · ${esc(member.email)}${member.pending ? " (not registered yet)" : ""}</option>`).join("")}</select></label>
       <p class="form-error" role="alert"></p><button type="submit" class="primary wide">Review change</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`
       : `<p>There are no guests.</p>${button("Close", "close-dialog", "quiet wide")}`);
     dialog.querySelector("select, button")?.focus();
@@ -69,17 +69,18 @@ export function createAccounts(host) {
     if (!option) throw new Error("Choose a person.");
     const [name, email] = option.textContent.split(" · ");
     openDialog("Reactivate as guest", `<div class="deactivate-summary"><p><strong>${esc(name)}</strong></p><p>${esc(email)}</p></div>
-      <p>The account is switched back on as a guest. The old password stops working and an invitation email lets them choose a new one. Cancelled future registrations do not return. After they register, use Make guest a member.</p>
+      <p>The account is switched back on as a guest. The old password stops working and an invitation email lets them choose a new one. Cancelled future registrations do not return. You can then use Make guest a member.</p>
       <form id="reactivate-confirm-form" data-member="${esc(fields.memberId)}" data-name="${esc(name)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Reactivate as guest</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
     dialog.querySelector('#reactivate-confirm-form [data-action="close-dialog"]').focus();
   }
   function reviewGuest(form, fields) {
     const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
-    if (!option || option.disabled) throw new Error("Choose a registered guest.");
+    if (!option || !option.value) throw new Error("Choose a guest.");
+    const pending = option.hasAttribute("data-pending");
     const name = option.textContent.split(" · ")[0];
     openDialog("Make guest a member", `<div class="deactivate-summary"><p><strong>${esc(name)}</strong></p></div>
-      <p>This guest becomes a full member: they can register for dates and appear in the roster. The change applies at once.</p>
-      <form id="guest-confirm-form" data-member="${esc(fields.memberId)}" data-name="${esc(name)}"><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Make member</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
+      <p>This guest becomes a full member: they can register for dates and appear in the roster. The change applies at once.${pending ? " They are emailed a link to choose a password and finish registering." : ""}</p>
+      <form id="guest-confirm-form" data-member="${esc(fields.memberId)}" data-name="${esc(name)}"${pending ? " data-pending" : ""}><p class="form-error" role="alert"></p><button type="submit" class="primary wide">Make member</button>${button("Cancel", "close-dialog", "quiet wide")}</form>`);
   }
   function reviewRole(form, fields) {
     const option = form.querySelector(`[name="memberId"] option[value="${CSS.escape(String(fields.memberId))}"]`);
@@ -117,7 +118,7 @@ export function createAccounts(host) {
     }
     if (form.id === "guest-confirm-form") {
       await api(`/guests/${form.dataset.member}/promote`, "POST", { confirm: true });
-      dialog.close(); toast(`${form.dataset.name} is now a member.`);
+      dialog.close(); toast(`${form.dataset.name} is now a member.${"pending" in form.dataset ? " A link to finish registering is on its way." : ""}`);
     }
     if (form.id === "role-confirm-form") {
       const result = await api(`/members/${form.dataset.member}/role`, "POST", { role: form.dataset.role, confirm: true });

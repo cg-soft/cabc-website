@@ -41,7 +41,7 @@ test("an administrator reactivates a deactivated person as a pending guest with 
   const audit = (await call("/reports", { token: admin })).body.roleChanges;
   assert.equal(audit[0].action, "reactivated as guest"); assert.equal(audit[0].target, "Old Admin");
   const promote = await call(`/guests/${id}/promote`, { method: "POST", token: admin, body: { confirm: true } });
-  assert.equal(promote.status, 409, "cannot be made a member until they have registered");
+  assert.deepEqual([promote.status, promote.body.pending], [200, true], "made a member before registering");
 });
 
 test("reactivation is for administrators and for real inactive people only", async t => {

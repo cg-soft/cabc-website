@@ -17,9 +17,9 @@ export function createGuests(host) {
 
   // ---- A member invites guests --------------------------------------------------------------------
   const guestRow = (guest, admin) => `<li class="cc-card" data-guest="${guest.id}"><div class="cc-info"><h2>${esc(guest.name)}</h2>
-      <p class="small-note">${esc(guest.email)} · ${!guest.active ? "Inactive" : guest.pending ? "Waiting for the guest to register" : "Registered"}${admin && !guest.mine ? ` · invited by ${esc(guest.inviter)}` : ""}</p>
-      <p class="small-note">${guest.dates.length ? `Invited to: ${guest.dates.map(d => esc(dayLabel(d.date))).join("; ")}` : "No upcoming dates."}</p></div>
-      ${guest.pending && guest.active ? `<p class="cc-buttons"><button type="button" class="quiet small" data-gu="resend" data-guest="${guest.id}">Resend invitation</button></p>` : ""}</li>`;
+      <p class="small-note">${esc(guest.email)} · ${!guest.active ? "Inactive" : guest.member ? "Member, has not finished registering" : guest.pending ? "Waiting for the guest to register" : "Registered"}${admin && !guest.mine && !guest.member ? ` · invited by ${esc(guest.inviter)}` : ""}</p>
+      <p class="small-note">${guest.dates.length ? `${guest.member ? "Registered for" : "Invited to"}: ${guest.dates.map(d => esc(dayLabel(d.date))).join("; ")}` : "No upcoming dates."}</p></div>
+      ${guest.pending && guest.active ? `<p class="cc-buttons"><button type="button" class="quiet small" data-gu="resend" data-guest="${guest.id}">${guest.member ? "Resend link" : "Resend invitation"}</button></p>` : ""}</li>`;
 
   async function renderInvite() {
     const generation = state.generation;
@@ -78,7 +78,7 @@ export function createGuests(host) {
     try { info = await api(`/guest-invite?token=${encodeURIComponent(token)}`, "GET", undefined, "json", true); }
     catch (error) { if (generation === state.generation) frame(`<h1>Invitation</h1><p class="form-error" role="alert">${esc(error.message)}</p>`); return; }
     if (generation !== state.generation) return;
-    frame(`<div class="cc-head"><h1>Welcome</h1><p class="small-note">Choose a password to finish setting up your guest account for ${esc(info.email)}. The other details are optional.</p></div>
+    frame(`<div class="cc-head"><h1>Welcome</h1><p class="small-note">Choose a password to finish setting up your ${info.member ? "member" : "guest"} account for ${esc(info.email)}. The other details are optional.</p></div>
       <div class="cc-new-body" data-gu-welcome data-token="${esc(token)}">
         <label>Your name<input data-gu-field="name" value="${esc(info.name)}" maxlength="80" autocomplete="name"></label>
         <label>Password (12 or more characters)<input data-gu-field="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
@@ -125,7 +125,7 @@ export function createGuests(host) {
       const name = control.dataset.gu;
       if (name === "invite") await invite(control);
       else if (name === "welcome") await welcome();
-      else if (name === "resend") { await api(`/guests/${control.dataset.guest}/resend`, "POST", {}); toast("Invitation sent again."); }
+      else if (name === "resend") { await api(`/guests/${control.dataset.guest}/resend`, "POST", {}); toast("Email sent again."); }
       else if (name === "cancel") {
         if (!confirm(`Cancel your place on ${dayLabel(control.dataset.date)}? The member who invited you is told.`)) return;
         await api(`/games/${control.dataset.game}/entry`, "DELETE", {});
